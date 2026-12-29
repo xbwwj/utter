@@ -1,17 +1,22 @@
 use anyhow::{anyhow, bail, Context, Result};
+use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::fs;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
-use std::time::SystemTime;
+use std::sync::{Arc, LazyLock};
+use std::time::{SystemTime, UNIX_EPOCH};
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     process::Command,
     sync::mpsc::channel,
 };
 use tempfile::TempPath;
 use tree_house::tree_sitter::Grammar;
+
+static QUERY_REGISTRY: LazyLock<RwLock<HashMap<String, HashMap<String, String>>>> =
+    LazyLock::new(|| RwLock::new(HashMap::new()));
 
 #[cfg(target_os = "macos")]
 const DYLIB_EXTENSION: &str = "dylib";
@@ -39,7 +44,7 @@ pub enum GrammarSelection {
     Except { except: HashSet<String> },
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GrammarConfiguration {
     #[serde(rename = "name")]
@@ -47,7 +52,7 @@ pub struct GrammarConfiguration {
     pub source: GrammarSource,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase", untagged)]
 pub enum GrammarSource {
     Local {
@@ -70,16 +75,28 @@ pub fn get_language(name: &str) -> Result<Option<Grammar>> {
     unimplemented!()
 }
 
+fn grammar_root() -> PathBuf {
+    crate::cache_dir().join("grammars")
+}
+
+fn grammar_library_path(grammar_id: &str) -> PathBuf {
+    let mut path = grammar_root().join("lib").join(grammar_id);
+    path.set_extension(DYLIB_EXTENSION);
+    path
+}
+
+fn grammar_meta_path(grammar_id: &str) -> PathBuf {
+    grammar_root().join("meta").join(format!("{grammar_id}.json"))
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub fn get_language(name: &str) -> Result<Option<Grammar>> {
-    // A name with path components would load a library from outside the runtime directories.
+    // A name with path components would load a library from outside the grammar cache.
     if Path::new(name).file_name() != Some(name.as_ref()) {
         bail!("invalid grammar name {name:?}");
     }
 
-    let mut rel_library_path = PathBuf::new().join("grammars").join(name);
-    rel_library_path.set_extension(DYLIB_EXTENSION);
-    let library_path = crate::runtime_file(&rel_library_path);
+    let library_path = grammar_library_path(name);
     if !library_path.exists() {
         return Ok(None);
     }
@@ -372,12 +389,7 @@ struct VendoredGrammar {
 
 impl VendoredGrammar {
     fn new(grammar: &str) -> Self {
-        let dir = crate::runtime_dirs()
-            .first()
-            .expect("No runtime directories provided") // guaranteed by post-condition
-            .join("grammars")
-            .join("sources")
-            .join(grammar);
+        let dir = grammar_root().join("sources").join(grammar);
 
         Self { dir }
     }
@@ -513,12 +525,7 @@ fn build_grammar(grammar: GrammarConfiguration, target: Option<&str>) -> Result<
     let grammar_dir = if let GrammarSource::Local { path } = &grammar.source {
         PathBuf::from(&path)
     } else {
-        crate::runtime_dirs()
-            .first()
-            .expect("No runtime directories provided") // guaranteed by post-condition
-            .join("grammars")
-            .join("sources")
-            .join(&grammar.grammar_id)
+        grammar_root().join("sources").join(&grammar.grammar_id)
     };
 
     let grammar_dir_entries = grammar_dir.read_dir().with_context(|| {
@@ -566,12 +573,10 @@ fn build_tree_sitter_library(
             None
         }
     };
-    let parser_lib_path = crate::runtime_dirs()
-        .first()
-        .expect("No runtime directories provided") // guaranteed by post-condition
-        .join("grammars");
-    let mut library_path = parser_lib_path.join(&grammar.grammar_id);
-    library_path.set_extension(DYLIB_EXTENSION);
+    let library_path = grammar_library_path(&grammar.grammar_id);
+    if let Some(parent) = library_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
 
     // if we are running inside a buildscript emit cargo metadata
     // to detect if we are running from a buildscript check some env variables
@@ -755,9 +760,91 @@ fn mtime(path: &Path) -> Result<SystemTime> {
     Ok(fs::metadata(path)?.modified()?)
 }
 
-/// Gives the contents of a file from a language's `runtime/queries/<lang>`
-/// directory
+#[derive(Debug, Serialize, Deserialize)]
+struct GrammarMeta {
+    source_hash: String,
+    grammar_id: String,
+    built_at: u64,
+}
+
+fn grammar_source_hash(source: &GrammarSource) -> Result<String> {
+    let bytes = serde_json::to_vec(source)?;
+    let digest = Sha256::digest(&bytes);
+    let mut out = String::with_capacity(digest.len() * 2);
+    for byte in digest {
+        use std::fmt::Write as _;
+        let _ = write!(&mut out, "{byte:02x}");
+    }
+    Ok(out)
+}
+
+/// Fetch and compile a grammar configured from JavaScript into the Utter cache.
+pub fn ensure_grammar_built(grammar_id: &str, source: &GrammarSource) -> Result<PathBuf> {
+    if grammar_id.is_empty() {
+        bail!("grammar id must not be empty");
+    }
+    if Path::new(grammar_id).file_name() != Some(grammar_id.as_ref()) {
+        bail!("invalid grammar id {grammar_id:?}");
+    }
+
+    let source_hash = grammar_source_hash(source)?;
+    let library_path = grammar_library_path(grammar_id);
+    let meta_path = grammar_meta_path(grammar_id);
+    let existing_meta = fs::read_to_string(&meta_path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<GrammarMeta>(&text).ok());
+
+    let is_local = matches!(source, GrammarSource::Local { .. });
+    if let Some(meta) = &existing_meta {
+        if meta.source_hash == source_hash && library_path.exists() && !is_local {
+            return Ok(library_path);
+        }
+        if meta.source_hash != source_hash {
+            let _ = fs::remove_file(&library_path);
+        }
+    }
+
+    let config = GrammarConfiguration {
+        grammar_id: grammar_id.to_string(),
+        source: source.clone(),
+    };
+    fetch_grammar(config.clone())?;
+    build_grammar(config, None)?;
+
+    let meta = GrammarMeta {
+        source_hash,
+        grammar_id: grammar_id.to_string(),
+        built_at: SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs(),
+    };
+    if let Some(parent) = meta_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let meta_tmp = meta_path.with_extension("json.tmp");
+    fs::write(&meta_tmp, serde_json::to_string_pretty(&meta)?)?;
+    fs::rename(&meta_tmp, &meta_path)?;
+
+    Ok(library_path)
+}
+
+/// Register Tree-sitter query texts for a language from JavaScript config.
+pub fn register_language_queries(language: String, queries: HashMap<String, String>) {
+    QUERY_REGISTRY.write().insert(language, queries);
+}
+
+/// Gives the contents of a registered query for a language.
 pub fn load_runtime_file(language: &str, filename: &str) -> Result<String, std::io::Error> {
-    let path = crate::runtime_file(PathBuf::new().join("queries").join(language).join(filename));
-    std::fs::read_to_string(path)
+    QUERY_REGISTRY
+        .read()
+        .get(language)
+        .and_then(|queries| queries.get(filename))
+        .cloned()
+        .ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("no Tree-sitter query '{filename}' registered for language '{language}'"),
+            )
+        })
 }

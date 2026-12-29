@@ -1,5 +1,6 @@
 pub(crate) mod api;
 pub mod config;
+pub(crate) mod grammars;
 pub(crate) mod host;
 pub(crate) mod languages;
 pub(crate) mod module;
@@ -30,6 +31,8 @@ pub(crate) struct ConfigState {
     pub(crate) languages: HashMap<String, JsonValue>,
     pub(crate) language_order: Vec<String>,
     pub(crate) language_servers: HashMap<String, JsonValue>,
+    pub(crate) language_queries: HashMap<String, HashMap<String, String>>,
+    pub(crate) grammars: HashMap<String, JsonValue>,
 }
 
 impl ConfigState {
@@ -43,6 +46,8 @@ impl ConfigState {
             languages: HashMap::new(),
             language_order: Vec::new(),
             language_servers: HashMap::new(),
+            language_queries: HashMap::new(),
+            grammars: HashMap::new(),
         })
     }
 }
@@ -214,6 +219,10 @@ impl JsEngine {
 
     pub fn build_language_loader(&self) -> Result<helix_core::syntax::Loader, String> {
         languages::build_loader(&self.state.borrow())
+    }
+
+    pub fn build_grammars(&self) -> Result<(), String> {
+        grammars::build_grammars(&self.state.borrow())
     }
 
     pub fn keymap_description(&self, binding: &str) -> Option<String> {

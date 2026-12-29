@@ -448,3 +448,182 @@ fn no_builtin_languages_exist() {
         0
     );
 }
+
+#[test]
+fn eval_file_supports_text_import_attributes() {
+    let dir = tempfile::tempdir().unwrap();
+    let queries = dir.path().join("queries");
+    std::fs::create_dir_all(&queries).unwrap();
+    let query_text = "; highlight\n((identifier) @variable)\n; \"quoted\" `tick`\n";
+    std::fs::write(queries.join("highlights.scm"), query_text).unwrap();
+    let init = dir.path().join("init.js");
+    std::fs::write(
+        &init,
+        r#"
+        import highlights from "./queries/highlights.scm" with { type: "text" };
+        utter.languages.define("text-query-lang", {
+          scope: "source.tql",
+          fileTypes: ["tql"],
+          queries: { highlights },
+        });
+        utter.commands.register("getHighlights", () => highlights, {
+          description: "get imported query",
+        });
+        "#,
+    )
+    .unwrap();
+
+    let engine = JsEngine::new().unwrap();
+    engine.eval_file(&init).unwrap();
+    assert_eq!(
+        engine.call_command("getHighlights", "").unwrap().as_deref(),
+        Some(query_text)
+    );
+
+    engine.build_language_loader().unwrap();
+    assert_eq!(
+        helix_loader::grammar::load_runtime_file("text-query-lang", "highlights.scm").unwrap(),
+        query_text
+    );
+}
+
+#[test]
+fn no_builtin_queries_exist() {
+    assert!(
+        helix_loader::grammar::load_runtime_file(
+            "definitely-not-registered-lang",
+            "highlights.scm"
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn grammar_source_is_validated_and_built_locally() {
+    let unique = format!(
+        "test-grammar-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(
+        src.join("parser.c"),
+        r#"
+        typedef struct TSLanguage TSLanguage;
+        const TSLanguage *tree_sitter_test_grammar(void) {
+            static char language = 0;
+            return (const TSLanguage *)&language;
+        }
+        "#,
+    )
+    .unwrap();
+
+    let engine = JsEngine::new().unwrap();
+    let source_json = serde_json::to_string(dir.path().to_str().unwrap()).unwrap();
+    engine
+        .eval_inline(&format!(
+            r#"
+            utter.grammars.define("{unique}", {{
+              source: {{ path: {source_json} }},
+            }});
+            "#
+        ))
+        .unwrap();
+
+    let err = engine
+        .eval_inline(
+            r#"utter.grammars.define("bad-grammar", { source: { git: "https://example.com/x" } })"#,
+        )
+        .unwrap_err();
+    assert!(err.contains("rev"), "unexpected error: {err}");
+
+    engine.build_grammars().unwrap();
+
+    let lib_path = helix_loader::cache_dir()
+        .join("grammars")
+        .join("lib")
+        .join(format!("{unique}.{}", std::env::consts::DLL_EXTENSION));
+    let meta_path = helix_loader::cache_dir()
+        .join("grammars")
+        .join("meta")
+        .join(format!("{unique}.json"));
+    assert!(
+        lib_path.exists(),
+        "library was not built at {}",
+        lib_path.display()
+    );
+    assert!(meta_path.exists(), "metadata was not written");
+    assert!(std::fs::metadata(&lib_path).unwrap().len() > 0);
+
+    let _ = std::fs::remove_file(lib_path);
+    let _ = std::fs::remove_file(meta_path);
+}
+
+#[test]
+fn remote_module_disk_cache_survives_without_network() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    let unique = format!(
+        "{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    );
+    let language_id = format!("cache-{unique}");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let body =
+        format!(r#"export default {{ scope: "source.cache", fileTypes: ["cache-{unique}"] }};"#);
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut buf = [0u8; 2048];
+        let _ = stream.read(&mut buf);
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/javascript\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            body.len(),
+            body
+        );
+        stream.write_all(response.as_bytes()).unwrap();
+    });
+
+    let url = format!("http://{addr}/cache-test/{unique}/module.js");
+    let dir = tempfile::tempdir().unwrap();
+    let init = dir.path().join("init.js");
+    std::fs::write(
+        &init,
+        format!(
+            r#"
+            import def from "{url}";
+            utter.languages.define("{language_id}", def);
+            "#
+        ),
+    )
+    .unwrap();
+
+    let engine1 = JsEngine::new().unwrap();
+    engine1.eval_file(&init).unwrap();
+    server.join().unwrap();
+
+    // The server is gone; a second engine must reuse the disk cache.
+    let engine2 = JsEngine::new().unwrap();
+    engine2.eval_file(&init).unwrap();
+    let loader = engine2.build_language_loader().unwrap();
+    assert!(
+        loader
+            .language_for_filename(std::path::Path::new(&format!("x.cache-{unique}")))
+            .is_some()
+    );
+
+    let parsed = url::Url::parse(&url).unwrap();
+    let (source_path, meta_path) = super::module::disk_cache_paths(&parsed).unwrap();
+    let _ = std::fs::remove_file(source_path);
+    let _ = std::fs::remove_file(meta_path);
+}

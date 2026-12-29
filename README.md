@@ -39,7 +39,49 @@ Without `-c`, Utter reads `$XDG_CONFIG_HOME/utter/init.js` (falling back to
 ## JS API (V0)
 
 `init.js` is evaluated as an ES module, so `import`/`export` work. Imports may
-reference local files or remote raw GitHub URLs:
+reference local files or remote raw GitHub URLs. ES module imports are cached
+under `~/.cache/utter/deps/...` (Deno-style):
+
+```text
+~/.cache/utter/
+  deps/https/<host>/<url-path>          # cached remote source
+  deps/https/<host>/<url-path>.meta.json
+  gen/                                  # reserved for compiled bytecode
+  grammars/
+    sources/<name>/                     # git checkout of grammar source
+    lib/<name>.<so|dylib|dll>           # compiled parser
+    meta/<name>.json
+```
+
+- `UTTER_CACHE_DIR` overrides the cache root
+- `UTTER_RELOAD=1` (or non-empty) bypasses cached remote modules and refetches
+
+Tree-sitter queries are imported as text using import attributes and registered
+on the language:
+
+```js
+import highlights from "https://raw.githubusercontent.com/.../highlights.scm" with { type: "text" };
+
+utter.languages.define("foo", {
+  scope: "source.foo",
+  fileTypes: ["foo"],
+  grammar: "foo",
+  queries: { highlights },
+});
+```
+
+Grammars are configured from JS and compiled on demand on startup; there are no
+built-in grammars or queries:
+
+```js
+utter.grammars.define("foo", {
+  source: {
+    git: "https://github.com/tree-sitter/tree-sitter-foo",
+    rev: "v0.0.1",
+    // subpath: "optional-dir",
+  },
+});
+```
 
 ```js
 // languages/foo.js
@@ -120,5 +162,45 @@ Languages:
   definition; its `config` payload is preserved verbatim (no key conversion).
 - Both APIs are startup-only and validate definitions immediately.
 - No built-in languages are provided.
+- `utter.grammars.define(name, { source })` configures Tree-sitter grammar
+  sources (`git`/`rev`/`subpath` or local `path`); missing grammars are fetched
+  and compiled into `~/.cache/utter/grammars` at startup.
+- `queries` on a language is an object of imported text strings
+  (`highlights`, `injections`, `locals`, `indents`, `textobjects`, `tags`,
+  `rainbows`); no built-in query files are loaded.
 
-See `examples/init.js`, `examples/languages/foo.js`, and `../V0.md` for details.
+### Example theme module
+
+`examples/themes/everforest-dark.js` provides the Everforest Dark Medium theme
+as a self-registering JS module:
+
+```js
+import "./themes/everforest-dark.js";
+utter.options.theme = "everforest-dark";
+```
+
+### Example language modules
+
+Ready-to-import examples live in `examples/languages/`:
+
+- `markdown.js`
+- `javascript.js`
+- `typescript.js`
+- `rust.js`
+- `c.js`
+- `python.js`
+
+Each module is self-registering on import (`utter.grammars.define`,
+`utter.languageServers.define`, `utter.languages.define`) and imports its
+Tree-sitter queries as text from pinned raw GitHub URLs:
+
+```js
+import "./languages/rust.js";
+// or from a remote raw URL:
+import "https://raw.githubusercontent.com/<owner>/<repo>/<ref>/examples/languages/rust.js";
+```
+
+`examples/languages/foo.js` remains the minimal export-default example used by
+`examples/init.js`.
+
+See `examples/init.js`, `examples/languages/`, and `../V0.md` for details.

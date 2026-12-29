@@ -139,6 +139,11 @@ async fn main() -> Result<()> {
         }
     };
 
+    if let Err(err) = js_host.engine().build_grammars() {
+        log::error!("Failed to build configured grammars: {err}");
+        eprintln!("Failed to build configured grammars: {err}");
+    }
+
     let mut app = Application::new(args, config, lang_loader, workspace_trust)
         .context("unable to start Utter")?;
     let mut events = app.event_stream();

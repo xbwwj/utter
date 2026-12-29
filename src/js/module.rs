@@ -1,9 +1,13 @@
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rquickjs::loader::{ImportAttributes, Loader as JsLoader, Resolver};
 use rquickjs::{CaughtError, Ctx, Error, Module, Result as JsResult};
+use serde_json::json;
+use sha2::{Digest, Sha256};
+
+const TYPE_SEPARATOR: &str = "\u{1f}utter-type=";
 
 /// ES module resolver supporting local files and http(s) URLs.
 #[derive(Debug, Default)]
@@ -15,42 +19,52 @@ impl Resolver for UtterResolver {
         _ctx: &Ctx<'js>,
         base: &str,
         name: &str,
-        _attributes: Option<ImportAttributes<'js>>,
+        attributes: Option<ImportAttributes<'js>>,
     ) -> JsResult<String> {
-        if name.starts_with("https://") || name.starts_with("http://") {
-            return Ok(name.to_string());
-        }
+        let module_type = attributes
+            .as_ref()
+            .and_then(|attributes| attributes.get_type().ok().flatten());
 
-        if name.starts_with("file://") {
+        let resolved = if name.starts_with("https://") || name.starts_with("http://") {
+            name.to_string()
+        } else if name.starts_with("file://") {
             let url = url::Url::parse(name).map_err(|err| {
                 Error::new_resolving_message(base, name, format!("invalid file URL: {err}"))
             })?;
             let path = url
                 .to_file_path()
                 .map_err(|_| Error::new_resolving_message(base, name, "invalid file URL path"))?;
-            return Ok(normalize_path(&path).to_string_lossy().into_owned());
-        }
-
-        if base.starts_with("https://") || base.starts_with("http://") {
+            normalize_path(&path).to_string_lossy().into_owned()
+        } else if base.starts_with("https://") || base.starts_with("http://") {
             let base_url = url::Url::parse(base).map_err(|err| {
                 Error::new_resolving_message(base, name, format!("invalid base URL: {err}"))
             })?;
             let joined = base_url.join(name).map_err(|err| {
                 Error::new_resolving_message(base, name, format!("failed to resolve URL: {err}"))
             })?;
-            return Ok(joined.to_string());
-        }
-
-        let base_path = Path::new(base);
-        let joined = if name.starts_with('/') {
-            PathBuf::from(name)
+            joined.to_string()
         } else {
-            base_path
-                .parent()
-                .unwrap_or_else(|| Path::new("."))
-                .join(name)
+            let base_path = Path::new(base);
+            let joined = if name.starts_with('/') {
+                PathBuf::from(name)
+            } else {
+                base_path
+                    .parent()
+                    .unwrap_or_else(|| Path::new("."))
+                    .join(name)
+            };
+            normalize_path(&joined).to_string_lossy().into_owned()
         };
-        Ok(normalize_path(&joined).to_string_lossy().into_owned())
+
+        match module_type.as_deref() {
+            None => Ok(resolved),
+            Some("text") => Ok(format!("{resolved}{TYPE_SEPARATOR}text")),
+            Some(other) => Err(Error::new_resolving_message(
+                base,
+                name,
+                format!("unsupported import attribute type '{other}' (expected 'text')"),
+            )),
+        }
     }
 }
 
@@ -68,7 +82,14 @@ fn normalize_path(path: &Path) -> PathBuf {
     out
 }
 
-/// Module loader for local files and blocking HTTP(S) fetches.
+fn split_module_name(name: &str) -> (&str, Option<&str>) {
+    match name.rsplit_once(TYPE_SEPARATOR) {
+        Some((base, module_type)) => (base, Some(module_type)),
+        None => (name, None),
+    }
+}
+
+/// Module loader for local files and blocking HTTP(S) fetches with a disk cache.
 pub(crate) struct UtterModuleLoader {
     agent: ureq::Agent,
     cache: HashMap<String, String>,
@@ -92,21 +113,42 @@ impl UtterModuleLoader {
         }
 
         let source = if name.starts_with("https://") || name.starts_with("http://") {
-            let mut response = self
-                .agent
-                .get(name)
-                .call()
-                .map_err(|err| format!("failed to fetch {name}: {err}"))?;
-            response
-                .body_mut()
-                .read_to_string()
-                .map_err(|err| format!("failed to read {name}: {err}"))?
+            self.load_remote(name)?
         } else {
             std::fs::read_to_string(name)
                 .map_err(|err| format!("failed to read local module {name}: {err}"))?
         };
 
         self.cache.insert(name.to_string(), source.clone());
+        Ok(source)
+    }
+
+    fn load_remote(&mut self, url: &str) -> Result<String, String> {
+        let parsed =
+            url::Url::parse(url).map_err(|err| format!("invalid module URL {url}: {err}"))?;
+        let reload = std::env::var("UTTER_RELOAD")
+            .map(|value| !value.is_empty() && value != "0")
+            .unwrap_or(false);
+
+        if !reload {
+            if let Some(source) = read_disk_cache(&parsed) {
+                return Ok(source);
+            }
+        }
+
+        let mut response = self
+            .agent
+            .get(url)
+            .call()
+            .map_err(|err| format!("failed to fetch {url}: {err}"))?;
+        let source = response
+            .body_mut()
+            .read_to_string()
+            .map_err(|err| format!("failed to read {url}: {err}"))?;
+
+        if let Err(err) = write_disk_cache(&parsed, &source) {
+            log::warn!("failed to cache module {url}: {err}");
+        }
         Ok(source)
     }
 }
@@ -118,11 +160,169 @@ impl JsLoader for UtterModuleLoader {
         name: &str,
         _attributes: Option<ImportAttributes<'js>>,
     ) -> JsResult<Module<'js>> {
+        let (base_name, module_type) = split_module_name(name);
         let source = self
-            .load_source(name)
+            .load_source(base_name)
             .map_err(|message| Error::new_loading_message(name, message))?;
-        Module::declare(ctx.clone(), name, source)
+
+        match module_type {
+            None => Module::declare(ctx.clone(), name, source),
+            Some("text") => {
+                let escaped = serde_json::to_string(&source)
+                    .map_err(|err| Error::new_loading_message(name, err.to_string()))?;
+                let module_source =
+                    format!("const text = {escaped};\nexport default text;\nexport {{ text }};\n");
+                Module::declare(ctx.clone(), name, module_source)
+            }
+            Some(other) => Err(Error::new_loading_message(
+                name,
+                format!("unsupported module type '{other}'"),
+            )),
+        }
     }
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let mut out = String::with_capacity(digest.len() * 2);
+    for byte in digest {
+        use std::fmt::Write as _;
+        let _ = write!(&mut out, "{byte:02x}");
+    }
+    out
+}
+
+fn cache_root() -> PathBuf {
+    helix_loader::cache_dir()
+}
+
+pub(crate) fn disk_cache_paths(url: &url::Url) -> Result<(PathBuf, PathBuf), String> {
+    let scheme = url.scheme();
+    let host = url
+        .host_str()
+        .ok_or_else(|| "URL has no host".to_string())?;
+    let host_component = match url.port() {
+        Some(port) => format!("{host}-{port}"),
+        None => host.to_string(),
+    };
+
+    let mut relative = PathBuf::from("deps").join(scheme).join(host_component);
+    let mut segments: Vec<String> = url
+        .path_segments()
+        .map(|segments| {
+            segments
+                .filter(|segment| !segment.is_empty())
+                .map(|segment| segment.to_string())
+                .collect()
+        })
+        .unwrap_or_default();
+
+    if segments.is_empty() {
+        segments.push("index.js".to_string());
+    }
+    for segment in &segments {
+        let safe = sanitize_component(segment);
+        if safe.is_empty() || safe == "." || safe == ".." {
+            return Err(format!("invalid URL path segment '{segment}'"));
+        }
+        relative.push(safe);
+    }
+
+    if url.query().is_some() || url.fragment().is_some() {
+        let hash = sha256_hex(url.as_str().as_bytes());
+        let suffix = format!(".h{}", &hash[..8]);
+        if let Some(last) = relative.file_name().and_then(|name| name.to_str()) {
+            let new_name = format!("{last}{suffix}");
+            relative.set_file_name(new_name);
+        }
+    }
+
+    let source_path = cache_root().join(&relative);
+    let meta_name = format!(
+        "{}.meta.json",
+        source_path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("module")
+    );
+    let meta_path = source_path.with_file_name(meta_name);
+    Ok((source_path, meta_path))
+}
+
+fn sanitize_component(component: &str) -> String {
+    component
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_' | '@' | '+' | '~') {
+                ch
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+fn read_disk_cache(url: &url::Url) -> Option<String> {
+    let (source_path, meta_path) = disk_cache_paths(url).ok()?;
+    let source = std::fs::read_to_string(&source_path).ok()?;
+    let meta_text = std::fs::read_to_string(&meta_path).ok()?;
+    let meta: serde_json::Value = serde_json::from_str(&meta_text).ok()?;
+    if meta.get("url")?.as_str()? != url.as_str() {
+        return None;
+    }
+    if meta.get("sha256")?.as_str()? != sha256_hex(source.as_bytes()) {
+        return None;
+    }
+    Some(source)
+}
+
+fn write_disk_cache(url: &url::Url, source: &str) -> Result<(), String> {
+    let (source_path, meta_path) = disk_cache_paths(url)?;
+    for path in [&source_path, &meta_path] {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|err| format!("failed to create cache dir {}: {err}", parent.display()))?;
+        }
+    }
+
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let meta = json!({
+        "url": url.as_str(),
+        "sha256": sha256_hex(source.as_bytes()),
+        "fetchedAt": now,
+    });
+    let meta_text = serde_json::to_string_pretty(&meta)
+        .map_err(|err| format!("failed to serialize cache metadata: {err}"))?;
+
+    let pid = std::process::id();
+    let source_tmp = source_path.with_file_name(format!(
+        "{}.tmp-{pid}",
+        source_path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("module")
+    ));
+    let meta_tmp = meta_path.with_file_name(format!(
+        "{}.tmp-{pid}",
+        meta_path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("module")
+    ));
+
+    std::fs::write(&source_tmp, source)
+        .map_err(|err| format!("failed to write {}: {err}", source_tmp.display()))?;
+    std::fs::rename(&source_tmp, &source_path)
+        .map_err(|err| format!("failed to rename {}: {err}", source_path.display()))?;
+
+    std::fs::write(&meta_tmp, meta_text)
+        .map_err(|err| format!("failed to write {}: {err}", meta_tmp.display()))?;
+    std::fs::rename(&meta_tmp, &meta_path)
+        .map_err(|err| format!("failed to rename {}: {err}", meta_path.display()))?;
+    Ok(())
 }
 
 pub(crate) fn evaluate_module<'js>(
@@ -135,4 +335,50 @@ pub(crate) fn evaluate_module<'js>(
     promise
         .finish::<()>()
         .map_err(|err| CaughtError::from_error(ctx, err))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn disk_cache_paths_follow_deno_style_layout() {
+        let root = cache_root();
+        let url =
+            url::Url::parse("https://raw.githubusercontent.com/owner/repo/main/languages/rust.js")
+                .unwrap();
+        let (source, meta) = disk_cache_paths(&url).unwrap();
+        assert!(
+            meta.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .ends_with(".meta.json")
+        );
+        assert!(
+            source.starts_with(
+                root.join("deps")
+                    .join("https")
+                    .join("raw.githubusercontent.com")
+            )
+        );
+        assert!(source.ends_with("owner/repo/main/languages/rust.js"));
+        assert!(meta.to_string_lossy().contains("rust.js.meta.json"));
+    }
+
+    #[test]
+    fn disk_cache_rejects_corrupted_content() {
+        let unique = format!("{}-{}", std::process::id(), sha256_hex(b"cache-test"));
+        let url =
+            url::Url::parse(&format!("http://127.0.0.1/cache-test/{unique}/module.js")).unwrap();
+        write_disk_cache(&url, "export default 1;").unwrap();
+        assert_eq!(read_disk_cache(&url).as_deref(), Some("export default 1;"));
+
+        let (source_path, _) = disk_cache_paths(&url).unwrap();
+        std::fs::write(&source_path, "corrupted").unwrap();
+        assert!(read_disk_cache(&url).is_none());
+
+        let (source_path, meta_path) = disk_cache_paths(&url).unwrap();
+        let _ = std::fs::remove_file(source_path);
+        let _ = std::fs::remove_file(meta_path);
+    }
 }

@@ -3,6 +3,7 @@ use helix_core::syntax::config::{
     Configuration, LanguageConfiguration, LanguageServerConfiguration,
 };
 use serde_json::Value as JsonValue;
+use std::collections::HashMap;
 use toml::Value as TomlValue;
 
 use super::ConfigState;
@@ -23,9 +24,17 @@ pub(crate) fn define_language(
         return Err(format!("language '{id}' definition must be an object"));
     }
 
-    let mut normalized = definition.clone();
-    normalize_keys(&mut normalized, &mut Vec::new(), is_opaque_language_path);
-    normalized
+    let mut definition = definition.clone();
+    let queries = match definition.as_object_mut() {
+        Some(object) => match object.remove("queries") {
+            Some(queries) => Some(parse_queries(id, &queries)?),
+            None => None,
+        },
+        None => None,
+    };
+
+    normalize_keys(&mut definition, &mut Vec::new(), is_opaque_language_path);
+    definition
         .as_object_mut()
         .expect("definition is an object")
         .insert("name".to_string(), JsonValue::String(id.to_string()));
@@ -33,10 +42,10 @@ pub(crate) fn define_language(
     let merged = match state.languages.get(id) {
         Some(existing) => {
             let mut merged = existing.clone();
-            merge_json(&mut merged, normalized);
+            merge_json(&mut merged, definition);
             merged
         }
-        None => normalized,
+        None => definition,
     };
 
     validate_language(id, &merged)?;
@@ -45,7 +54,44 @@ pub(crate) fn define_language(
         state.language_order.push(id.to_string());
     }
     state.languages.insert(id.to_string(), merged);
+    if let Some(queries) = queries {
+        let entry = state.language_queries.entry(id.to_string()).or_default();
+        for (filename, text) in queries {
+            entry.insert(filename, text);
+        }
+    }
     Ok(())
+}
+
+fn parse_queries(
+    language_id: &str,
+    queries: &JsonValue,
+) -> Result<HashMap<String, String>, String> {
+    let queries = queries
+        .as_object()
+        .ok_or_else(|| format!("language '{language_id}' queries must be an object"))?;
+    let mut parsed = HashMap::new();
+    for (key, value) in queries {
+        let filename = match key.as_str() {
+            "highlights" => "highlights.scm",
+            "injections" => "injections.scm",
+            "locals" => "locals.scm",
+            "indents" => "indents.scm",
+            "textobjects" => "textobjects.scm",
+            "tags" => "tags.scm",
+            "rainbows" => "rainbows.scm",
+            other => {
+                return Err(format!(
+                    "language '{language_id}' has unknown query '{other}' (expected highlights, injections, locals, indents, textobjects, tags, or rainbows)"
+                ));
+            }
+        };
+        let text = value
+            .as_str()
+            .ok_or_else(|| format!("language '{language_id}' query '{key}' must be a string"))?;
+        parsed.insert(filename.to_string(), text.to_string());
+    }
+    Ok(parsed)
 }
 
 pub(crate) fn define_language_server(
@@ -118,7 +164,12 @@ pub(crate) fn build_loader(state: &ConfigState) -> Result<Loader, String> {
         .try_into()
         .map_err(|err| format!("invalid language configuration: {err}"))?;
 
-    Loader::new(config).map_err(|err| format!("failed to build language loader: {err}"))
+    let loader =
+        Loader::new(config).map_err(|err| format!("failed to build language loader: {err}"))?;
+    for (language, queries) in &state.language_queries {
+        helix_loader::grammar::register_language_queries(language.clone(), queries.clone());
+    }
+    Ok(loader)
 }
 
 fn normalize_keys(

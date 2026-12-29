@@ -7,6 +7,7 @@ use serde_json::Value as JsonValue;
 
 use super::ConfigState;
 use super::config::{get_option, json_to_toml, set_keymap, set_option};
+use super::grammars::define_grammar;
 use super::languages::{define_language, define_language_server};
 
 thread_local! {
@@ -222,6 +223,21 @@ pub(crate) fn register<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<ConfigState>>) -> 
                 let definition: JsonValue = serde_json::from_str(&definition_json)
                     .map_err(|err| Exception::throw_message(&ctx, &err.to_string()))?;
                 define_language_server(&mut language_server_state.borrow_mut(), &name, &definition)
+                    .map_err(|err| Exception::throw_message(&ctx, &err))
+            },
+        )?,
+    )?;
+
+    let grammar_state = state.clone();
+    globals.set(
+        "__utterDefineGrammar",
+        Function::new(
+            ctx.clone(),
+            move |ctx: Ctx<'js>, name: String, definition_json: String| -> JsResult<()> {
+                ensure_config_phase(&ctx)?;
+                let definition: JsonValue = serde_json::from_str(&definition_json)
+                    .map_err(|err| Exception::throw_message(&ctx, &err.to_string()))?;
+                define_grammar(&mut grammar_state.borrow_mut(), &name, &definition)
                     .map_err(|err| Exception::throw_message(&ctx, &err))
             },
         )?,

@@ -199,6 +199,30 @@ globalThis.utter = (() => {
         },
     };
 
+    const grammars = {
+        define(name, definition) {
+            if (typeof name !== 'string' || name.length === 0) {
+                throw new TypeError(
+                    'utter.grammars.define expects a non-empty string name',
+                );
+            }
+            if (
+                definition === null ||
+                typeof definition !== 'object' ||
+                Array.isArray(definition)
+            ) {
+                throw new TypeError(
+                    'utter.grammars.define expects a grammar definition object',
+                );
+            }
+            ensureConfigurable();
+            __utterDefineGrammar(
+                name,
+                stringifyValue(definition, `utter.grammars.define(${name})`),
+            );
+        },
+    };
+
     const editor = {
         setStatus(msg) {
             __utterSetStatus(String(msg));
@@ -223,6 +247,7 @@ globalThis.utter = (() => {
         themes,
         languages,
         languageServers,
+        grammars,
         commands: commandsApi,
         editor,
         // Internal helpers used by the Rust host.
