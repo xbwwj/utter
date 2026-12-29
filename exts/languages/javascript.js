@@ -29,8 +29,8 @@ export const grammar = {
 };
 
 export const languageServer = {
-  command: "typescript-language-server",
-  args: ["--stdio"],
+  command: "tsrs",
+  args: ["--lsp", "--stdio"],
 };
 
 export const language = {
@@ -42,14 +42,14 @@ export const language = {
   roots: ["package.json", "jsconfig.json"],
   commentTokens: ["//"],
   blockCommentTokens: [{ start: "/*", end: "*/" }],
-  languageServers: ["typescript-language-server"],
+  languageServers: ["tsrs"],
   indent: { tabWidth: 2, unit: "  " },
   grammar: "javascript",
   queries: { highlights, injections: sanitizedInjections, locals, tags },
 };
 
 utter.grammars.define("javascript", grammar);
-utter.languageServers.define("typescript-language-server", languageServer);
+utter.languageServers.define("tsrs", languageServer);
 utter.languages.define("javascript", language);
 
 export default language;
