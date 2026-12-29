@@ -41,16 +41,30 @@ cargo run -- -c examples/init.js some-file.txt
 Without `-c`, Utter reads `$XDG_CONFIG_HOME/utter/init.js` (falling back to
 `~/.config/utter/init.js`). If the file is missing, defaults are used.
 
-Reusable modules (languages, themes, plugins) live in `modules/` at the repo
-root. `examples/init.js` is directly copyable and imports them from absolute raw
-GitHub URLs under `https://raw.githubusercontent.com/xbwwj/utter/main/modules/`.
+Reusable modules (languages, themes, plugins) live in `exts/` at the repo
+root. `examples/init.js` is directly copyable and imports them with `gh:` GitHub
+shorthand URLs such as `gh:xbwwj/utter@main/exts/languages/rust.js`.
 For local development, import the same files with relative paths instead.
 
 ## JS API (V0)
 
 `init.js` is evaluated as an ES module, so `import`/`export` work. Imports may
-reference local files or remote raw GitHub URLs. ES module imports are cached
-under `~/.cache/utter/deps/...` (Deno-style):
+reference local files, `gh:` GitHub shorthand URLs, or full `http(s)` URLs.
+
+```text
+gh:<owner>/<repo>[@<ref>]/<path>
+```
+
+`gh:` resolves to a raw GitHub URL:
+
+- `gh:owner/repo@ref/path` → `https://raw.githubusercontent.com/owner/repo/ref/path`
+- `gh:owner/repo/path` → `https://raw.githubusercontent.com/owner/repo/HEAD/path`
+  (the repository's default branch)
+
+`<ref>` can be a branch, tag, or commit hash. Branches containing `/` need to be
+percent-encoded (for example `feature%2Ffoo`).
+
+ES module imports are cached under `~/.cache/utter/deps/...` (Deno-style):
 
 ```text
 ~/.cache/utter/
@@ -70,7 +84,7 @@ Tree-sitter queries are imported as text using import attributes and registered
 on the language:
 
 ```js
-import highlights from "https://raw.githubusercontent.com/.../highlights.scm" with { type: "text" };
+import highlights from "gh:tree-sitter/tree-sitter-foo@<rev>/queries/highlights.scm" with { type: "text" };
 
 utter.languages.define("foo", {
   scope: "source.foo",
@@ -98,11 +112,11 @@ utter.grammars.define("foo", {
 export default { scope: "source.foo", fileTypes: ["foo"], commentTokens: ["#"] };
 
 // init.js
-import foo from "https://raw.githubusercontent.com/xbwwj/utter/main/examples/languages/foo.js";
+import foo from "gh:xbwwj/utter@main/examples/languages/foo.js";
 utter.languages.define("foo", foo);
 
 // Reusable language modules self-register on import:
-import "https://raw.githubusercontent.com/xbwwj/utter/main/modules/languages/rust.js";
+import "gh:xbwwj/utter@main/exts/languages/rust.js";
 ```
 
 There are no built-in language definitions and no TOML config files
@@ -184,22 +198,22 @@ Rendering / plugin API:
   for a configured language; `.captures()` returns `{ capture, node }` entries
   for the current document (including injected layers). Node objects expose
   `type`, `start`/`end` positions, `text` and `children`.
-- `modules/plugins/render-markdown.js` is a reusable plugin implementing
+- `exts/plugins/render-markdown.js` is a reusable plugin implementing
   tables, todo checkboxes, code block backgrounds, links, and list/heading
   highlighting. It uses the `markdown_inline` grammar/language defined in
-  `modules/languages/markdown.js`; try it with `examples/render-markdown.md`.
+  `exts/languages/markdown.js`; try it with `examples/render-markdown.md`.
 
-Reusable modules live in `modules/`:
+Reusable modules live in `exts/`:
 
-- `modules/languages/{markdown,rust,javascript,typescript,c,python}.js`
-- `modules/plugins/render-markdown.js`
-- `modules/themes/everforest-dark.js`
+- `exts/languages/{markdown,rust,javascript,typescript,c,python}.js`
+- `exts/plugins/render-markdown.js`
+- `exts/themes/everforest-dark.js`
 
-They are imported by absolute URL, for example:
+They are imported with `gh:` shorthand URLs, for example:
 
 ```js
-import "https://raw.githubusercontent.com/xbwwj/utter/main/modules/languages/rust.js";
-import "https://raw.githubusercontent.com/xbwwj/utter/main/modules/plugins/render-markdown.js";
+import "gh:xbwwj/utter@main/exts/languages/rust.js";
+import "gh:xbwwj/utter@main/exts/plugins/render-markdown.js";
 ```
 
 `examples/` contains directly copyable configuration examples and custom module
@@ -230,17 +244,17 @@ Languages:
 
 ### Theme modules
 
-`modules/themes/everforest-dark.js` provides the Everforest Dark Medium theme
+`exts/themes/everforest-dark.js` provides the Everforest Dark Medium theme
 as a self-registering JS module:
 
 ```js
-import "https://raw.githubusercontent.com/xbwwj/utter/main/modules/themes/everforest-dark.js";
+import "gh:xbwwj/utter@main/exts/themes/everforest-dark.js";
 utter.options.theme = "everforest-dark";
 ```
 
 ### Language modules
 
-Reusable language modules live in `modules/languages/`:
+Reusable language modules live in `exts/languages/`:
 
 - `markdown.js`
 - `javascript.js`
@@ -251,14 +265,14 @@ Reusable language modules live in `modules/languages/`:
 
 Each module is self-registering on import (`utter.grammars.define`,
 `utter.languageServers.define`, `utter.languages.define`) and imports its
-Tree-sitter queries as text from pinned raw GitHub URLs:
+Tree-sitter queries as text from pinned `gh:` URLs:
 
 ```js
-import "https://raw.githubusercontent.com/xbwwj/utter/main/modules/languages/rust.js";
+import "gh:xbwwj/utter@main/exts/languages/rust.js";
 ```
 
 `examples/languages/foo.js` is a minimal export-default custom language template
-that can also be imported from its absolute URL and registered with
+that can also be imported from its `gh:` URL and registered with
 `utter.languages.define("foo", foo)`.
 
-See `examples/init.js`, `modules/`, and `../V0.md` for details.
+See `examples/init.js`, `exts/`, and `../V0.md` for details.

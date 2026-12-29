@@ -3,7 +3,7 @@
 // sainnhe/everforest, MIT License).
 //
 // Import remotely:
-//   import "https://raw.githubusercontent.com/xbwwj/utter/main/modules/themes/everforest-dark.js";
+//   import "gh:xbwwj/utter@main/exts/themes/everforest-dark.js";
 //   utter.options.theme = "everforest-dark";
 
 export const theme = {

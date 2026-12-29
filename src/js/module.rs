@@ -9,9 +9,46 @@ use sha2::{Digest, Sha256};
 
 const TYPE_SEPARATOR: &str = "\u{1f}utter-type=";
 
-/// ES module resolver supporting local files and http(s) URLs.
+/// ES module resolver supporting local files, http(s) URLs and `gh:` GitHub
+/// shorthand imports.
 #[derive(Debug, Default)]
 pub(crate) struct UtterResolver;
+
+/// Resolve `gh:<owner>/<repo>[@<ref>]/<path>` to a raw GitHub URL.
+///
+/// Omitting `@<ref>` uses the repository's default branch via `HEAD`.
+fn resolve_gh_import(spec: &str) -> Result<String, String> {
+    let segments: Vec<&str> = spec.split('/').collect();
+    if segments.len() < 3 || segments.iter().any(|segment| segment.is_empty()) {
+        return Err(
+            "invalid gh: import (expected gh:<owner>/<repo>[@<ref>]/<path>)".to_string(),
+        );
+    }
+
+    let owner = segments[0];
+    let (repo, reference) = match segments[1].split_once('@') {
+        Some((repo, reference)) => {
+            if repo.is_empty() || reference.is_empty() || reference.contains('@') {
+                return Err(
+                    "invalid gh: import ref (expected gh:<owner>/<repo>[@<ref>]/<path>)"
+                        .to_string(),
+                );
+            }
+            (repo, reference)
+        }
+        None => (segments[1], "HEAD"),
+    };
+    if owner.contains('@') {
+        return Err(
+            "invalid gh: import owner (expected gh:<owner>/<repo>[@<ref>]/<path>)".to_string(),
+        );
+    }
+
+    let path = segments[2..].join("/");
+    Ok(format!(
+        "https://raw.githubusercontent.com/{owner}/{repo}/{reference}/{path}"
+    ))
+}
 
 impl Resolver for UtterResolver {
     fn resolve<'js>(
@@ -25,7 +62,10 @@ impl Resolver for UtterResolver {
             .as_ref()
             .and_then(|attributes| attributes.get_type().ok().flatten());
 
-        let resolved = if name.starts_with("https://") || name.starts_with("http://") {
+        let resolved = if let Some(spec) = name.strip_prefix("gh:") {
+            resolve_gh_import(spec)
+                .map_err(|message| Error::new_resolving_message(base, name, message))?
+        } else if name.starts_with("https://") || name.starts_with("http://") {
             name.to_string()
         } else if name.starts_with("file://") {
             let url = url::Url::parse(name).map_err(|err| {
@@ -342,6 +382,27 @@ pub(crate) fn evaluate_module<'js>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gh_imports_resolve_to_raw_github_urls() {
+        assert_eq!(
+            resolve_gh_import("xbwwj/utter@main/exts/languages/javascript.js").unwrap(),
+            "https://raw.githubusercontent.com/xbwwj/utter/main/exts/languages/javascript.js"
+        );
+        assert_eq!(
+            resolve_gh_import("tree-sitter/tree-sitter-javascript@58404d8cf191d69f2674a8fd507bd5776f46cb11/queries/highlights.scm").unwrap(),
+            "https://raw.githubusercontent.com/tree-sitter/tree-sitter-javascript/58404d8cf191d69f2674a8fd507bd5776f46cb11/queries/highlights.scm"
+        );
+        assert_eq!(
+            resolve_gh_import("xbwwj/utter/examples/languages/foo.js").unwrap(),
+            "https://raw.githubusercontent.com/xbwwj/utter/HEAD/examples/languages/foo.js"
+        );
+
+        assert!(resolve_gh_import("xbwwj/utter").is_err());
+        assert!(resolve_gh_import("xbwwj//main/foo.js").is_err());
+        assert!(resolve_gh_import("xbwwj/utter@/foo.js").is_err());
+        assert!(resolve_gh_import("xbwwj/utter@main@bad/foo.js").is_err());
+    }
 
     #[test]
     fn disk_cache_paths_follow_deno_style_layout() {

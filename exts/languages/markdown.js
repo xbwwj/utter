@@ -1,12 +1,12 @@
 // Markdown Tree-sitter language module (self-registering on import).
 // Import remotely:
-//   import "https://raw.githubusercontent.com/xbwwj/utter/main/modules/languages/markdown.js";
+//   import "gh:xbwwj/utter@main/exts/languages/markdown.js";
 
 const rev = "f969cd3ae3f9fbd4e43205431d0ae286014c05b5";
 
-import highlights from "https://raw.githubusercontent.com/tree-sitter-grammars/tree-sitter-markdown/f969cd3ae3f9fbd4e43205431d0ae286014c05b5/tree-sitter-markdown/queries/highlights.scm" with { type: "text" };
-import injections from "https://raw.githubusercontent.com/tree-sitter-grammars/tree-sitter-markdown/f969cd3ae3f9fbd4e43205431d0ae286014c05b5/tree-sitter-markdown/queries/injections.scm" with { type: "text" };
-import inlineHighlights from "https://raw.githubusercontent.com/tree-sitter-grammars/tree-sitter-markdown/f969cd3ae3f9fbd4e43205431d0ae286014c05b5/tree-sitter-markdown-inline/queries/highlights.scm" with { type: "text" };
+import highlights from "gh:tree-sitter-grammars/tree-sitter-markdown@f969cd3ae3f9fbd4e43205431d0ae286014c05b5/tree-sitter-markdown/queries/highlights.scm" with { type: "text" };
+import injections from "gh:tree-sitter-grammars/tree-sitter-markdown@f969cd3ae3f9fbd4e43205431d0ae286014c05b5/tree-sitter-markdown/queries/injections.scm" with { type: "text" };
+import inlineHighlights from "gh:tree-sitter-grammars/tree-sitter-markdown@f969cd3ae3f9fbd4e43205431d0ae286014c05b5/tree-sitter-markdown-inline/queries/highlights.scm" with { type: "text" };
 
 // The upstream queries use legacy TextMate-style capture names (`text.*`)
 // while Helix themes use `markup.*` captures. Map them so syntax

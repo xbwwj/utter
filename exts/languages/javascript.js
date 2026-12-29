@@ -1,13 +1,13 @@
 // JavaScript Tree-sitter language module (self-registering on import).
 // Import remotely:
-//   import "https://raw.githubusercontent.com/xbwwj/utter/main/modules/languages/javascript.js";
+//   import "gh:xbwwj/utter@main/exts/languages/javascript.js";
 
 const rev = "58404d8cf191d69f2674a8fd507bd5776f46cb11";
 
-import highlights from "https://raw.githubusercontent.com/tree-sitter/tree-sitter-javascript/58404d8cf191d69f2674a8fd507bd5776f46cb11/queries/highlights.scm" with { type: "text" };
-import injections from "https://raw.githubusercontent.com/tree-sitter/tree-sitter-javascript/58404d8cf191d69f2674a8fd507bd5776f46cb11/queries/injections.scm" with { type: "text" };
-import locals from "https://raw.githubusercontent.com/tree-sitter/tree-sitter-javascript/58404d8cf191d69f2674a8fd507bd5776f46cb11/queries/locals.scm" with { type: "text" };
-import tags from "https://raw.githubusercontent.com/tree-sitter/tree-sitter-javascript/58404d8cf191d69f2674a8fd507bd5776f46cb11/queries/tags.scm" with { type: "text" };
+import highlights from "gh:tree-sitter/tree-sitter-javascript@58404d8cf191d69f2674a8fd507bd5776f46cb11/queries/highlights.scm" with { type: "text" };
+import injections from "gh:tree-sitter/tree-sitter-javascript@58404d8cf191d69f2674a8fd507bd5776f46cb11/queries/injections.scm" with { type: "text" };
+import locals from "gh:tree-sitter/tree-sitter-javascript@58404d8cf191d69f2674a8fd507bd5776f46cb11/queries/locals.scm" with { type: "text" };
+import tags from "gh:tree-sitter/tree-sitter-javascript@58404d8cf191d69f2674a8fd507bd5776f46cb11/queries/tags.scm" with { type: "text" };
 
 // Utter's Tree-sitter query engine does not support the `#offset!` predicate
 // used by the upstream Ember/Glimmer injection pattern. Drop that pattern so

@@ -1,12 +1,12 @@
 // Rust Tree-sitter language module (self-registering on import).
 // Import remotely:
-//   import "https://raw.githubusercontent.com/xbwwj/utter/main/modules/languages/rust.js";
+//   import "gh:xbwwj/utter@main/exts/languages/rust.js";
 
 const rev = "77a3747266f4d621d0757825e6b11edcbf991ca5";
 
-import highlights from "https://raw.githubusercontent.com/tree-sitter/tree-sitter-rust/77a3747266f4d621d0757825e6b11edcbf991ca5/queries/highlights.scm" with { type: "text" };
-import injections from "https://raw.githubusercontent.com/tree-sitter/tree-sitter-rust/77a3747266f4d621d0757825e6b11edcbf991ca5/queries/injections.scm" with { type: "text" };
-import tags from "https://raw.githubusercontent.com/tree-sitter/tree-sitter-rust/77a3747266f4d621d0757825e6b11edcbf991ca5/queries/tags.scm" with { type: "text" };
+import highlights from "gh:tree-sitter/tree-sitter-rust@77a3747266f4d621d0757825e6b11edcbf991ca5/queries/highlights.scm" with { type: "text" };
+import injections from "gh:tree-sitter/tree-sitter-rust@77a3747266f4d621d0757825e6b11edcbf991ca5/queries/injections.scm" with { type: "text" };
+import tags from "gh:tree-sitter/tree-sitter-rust@77a3747266f4d621d0757825e6b11edcbf991ca5/queries/tags.scm" with { type: "text" };
 
 export const grammar = {
   source: {
