@@ -276,3 +276,160 @@ async fn config_errors_still_build_default_config() -> anyhow::Result<()> {
     );
     Ok(())
 }
+
+
+
+#[tokio::test(flavor = "multi_thread")]
+async fn js_decorations_render() -> anyhow::Result<()> {
+    let script = r#"
+let done = false;
+utter.events.on("render", function (ctx) {
+    if (done) return;
+    done = true;
+    utter.decorations.set("test", [
+        {
+            type: "replace",
+            range: {
+                start: { row: 0, col: 0 },
+                end: { row: 0, col: 2 },
+            },
+            content: "Z",
+        },
+        {
+            type: "replace",
+            range: {
+                start: { row: 1, col: 0 },
+                end: { row: 1, col: 2 },
+            },
+            content: [{ text: "X", style: { fg: "green" } }],
+        },
+        {
+            type: "text",
+            at: { row: 0, col: 0 },
+            content: ">> ",
+            keepOnCursorLine: true,
+        },
+        {
+            type: "virtualLines",
+            row: 0,
+            placement: "below",
+            lines: [["between"]],
+            keepOnCursorLine: true,
+        },
+        {
+            type: "lineBackground",
+            startRow: 1,
+            endRow: 1,
+            style: { bg: "green" },
+            keepOnCursorLine: true,
+        },
+    ]);
+});
+"#;
+    let (mut app, _host) = build_app(script)?;
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("sample.txt");
+    std::fs::write(&path, "abcdef\nsecond\n")?;
+    app.editor
+        .open(&path, helix_view::editor::Action::Replace)?;
+    send_keys(&mut app, ":js 1+1<ret>").await?;
+    let screen = app.screen_text();
+    assert!(screen.contains(">> abcdef"), "screen:\n{screen}");
+    assert!(!screen.contains("Zcdef"), "screen:\n{screen}");
+    assert!(screen.contains("between"), "screen:\n{screen}");
+    assert!(screen.contains("Xcond"), "screen:\n{screen}");
+    let (bg_row, bg_col) = screen
+        .lines()
+        .enumerate()
+        .find_map(|(row, line)| {
+            line.find("Xcond").map(|idx| {
+                let col = line[..idx].chars().count();
+                (row as u16, col as u16)
+            })
+        })
+        .expect("second line should be rendered");
+    assert_eq!(app.screen_cell_bg(bg_row, bg_col), helix_view::graphics::Color::Green);
+    assert_eq!(app.screen_cell_bg(bg_row, 0), helix_view::graphics::Color::Reset);
+
+    // Decorations must survive a theme reload (styles are resolved lazily at
+    // render time and runtime styles are theme independent).
+    send_keys(&mut app, ":theme base_transparent<ret>").await?;
+    send_keys(&mut app, ":js 1+1<ret>").await?;
+    let screen = app.screen_text();
+    assert!(screen.contains("Xcond"), "screen after theme switch:\n{screen}");
+    assert!(screen.contains("between"), "screen after theme switch:\n{screen}");
+
+    quit(&mut app).await;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires network access to fetch the markdown grammar and queries"]
+async fn markdown_plugin_renders() -> anyhow::Result<()> {
+    let examples = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples");
+    let host = Rc::new(JsHost::new().map_err(anyhow::Error::msg)?);
+    helix_term::scripting::install_host(host.clone());
+    host.engine()
+        .eval_file(&examples.join("init.js"))
+        .map_err(anyhow::Error::msg)?;
+    host.engine()
+        .eval_inline("utter.options.softWrap.enable = true")
+        .map_err(anyhow::Error::msg)?;
+    let config = crate::js::config::build_config(&host.engine().config_patch())
+        .map_err(anyhow::Error::msg)?;
+    host.engine().build_grammars().map_err(anyhow::Error::msg)?;
+    let lang_loader = host
+        .engine()
+        .build_language_loader()
+        .map_err(anyhow::Error::msg)?;
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("demo.md");
+    std::fs::write(&path, std::fs::read_to_string(examples.join("render-markdown.md"))?)?;
+    let mut app = Application::new(
+        Args::default(),
+        config,
+        lang_loader,
+        WorkspaceTrust::fully_trusted(),
+    )?;
+    app.editor
+        .open(&path, helix_view::editor::Action::Replace)?;
+    send_keys(&mut app, ":js 1+1<ret>").await?;
+    let screen = app.screen_text();
+    assert!(screen.contains("┌───────┬─────────────┬───────┐"), "screen:\n{screen}");
+    assert!(screen.contains("│ Name  │ Description │ Value │"), "screen:\n{screen}");
+    assert!(screen.contains("│ alpha │ first item  │     1 │"), "screen:\n{screen}");
+    assert!(screen.contains("󰄱 unchecked todo"), "screen:\n{screen}");
+    assert!(screen.contains("󰱒 checked todo"), "screen:\n{screen}");
+    assert!(screen.contains("─ rust ─"), "screen:\n{screen}");
+    assert!(screen.contains("󰌹 [link](https://example.com)"), "screen:\n{screen}");
+    assert!(screen.contains("󰌹 https://example.org."), "screen:\n{screen}");
+    assert!(!screen.contains('↪'), "code border should not softwrap:\n{screen}");
+
+    // Rust code blocks inside markdown keep their injected syntax highlighting.
+    let foo_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("foo.md");
+    let foo_dir = tempfile::tempdir()?;
+    let foo_copy = foo_dir.path().join("foo.md");
+    std::fs::write(&foo_copy, std::fs::read_to_string(&foo_path)?)?;
+    app.editor
+        .open(&foo_copy, helix_view::editor::Action::Replace)?;
+    send_keys(&mut app, ":js 1+1<ret>").await?;
+    let screen = app.screen_text();
+    assert!(!screen.contains('↪'), "foo.md should not have an extra wrapped line:\n{screen}");
+    let (row, col) = screen
+        .lines()
+        .enumerate()
+        .find_map(|(row, line)| {
+            line.find("fn foo()").map(|idx| {
+                let col = line[..idx].chars().count();
+                (row as u16, col as u16)
+            })
+        })
+        .expect("rendered foo.md should contain fn foo()");
+    assert_eq!(
+        app.screen_cell_fg(row, col),
+        helix_view::graphics::Color::Rgb(230, 126, 128),
+        "rust keyword 'fn' should be highlighted in code blocks:\n{screen}"
+    );
+    quit(&mut app).await;
+    Ok(())
+}

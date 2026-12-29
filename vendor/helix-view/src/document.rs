@@ -217,6 +217,9 @@ pub struct Document {
 
     pub previous_diagnostic_ids: HashMap<LanguageServerId, String>,
 
+    /// Generic visual decorations produced by plugins, keyed by layer name.
+    pub(crate) decorations: crate::decorations::DecorationMap,
+
     /// Annotations for LSP document color swatches
     pub color_swatches: Option<DocumentColorSwatches>,
     /// Cached LSP document links for navigation (e.g. goto_file).
@@ -796,6 +799,7 @@ impl Document {
             jump_labels: HashMap::new(),
             document_highlights: HashMap::new(),
             code_action_hints: HashSet::new(),
+            decorations: Default::default(),
             color_swatches: None,
             document_links: Vec::new(),
             color_swatch_controller: TaskController::new(),

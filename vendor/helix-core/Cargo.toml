@@ -1,0 +1,53 @@
+[package]
+name = "helix-core"
+description = "Helix editor core editing primitives"
+version = "25.7.1"
+authors = ["Blaž Hrastnik <blaz@mxxn.io>"]
+edition = "2021"
+license = "MPL-2.0"
+rust-version = "1.90"
+categories = ["editor"]
+repository = "https://github.com/helix-editor/helix"
+homepage = "https://helix-editor.com"
+
+[features]
+unicode-lines = ["ropey/unicode_lines"]
+integration = []
+
+[dependencies]
+helix-stdx = { git = "https://github.com/helix-editor/helix", rev = "ffcec2edeb996a0169ca50e5d3e707cf1a1fb4b4" }
+helix-loader = { git = "https://github.com/helix-editor/helix", rev = "ffcec2edeb996a0169ca50e5d3e707cf1a1fb4b4" }
+helix-parsec = { git = "https://github.com/helix-editor/helix", rev = "ffcec2edeb996a0169ca50e5d3e707cf1a1fb4b4" }
+
+ropey = { version = "1.6.1", default-features = false, features = ["simd"] }
+smallvec = "1.15"
+smartstring = "1.0.1"
+unicode-segmentation = "1.13"
+unicode-width = "=0.1.12"
+unicode-general-category = "1.1"
+slotmap = "1.1.1"
+tree-house = { version = "0.4", default-features = false }
+arc-swap = "1"
+regex = "1"
+bitflags = "2.12"
+foldhash = "0.2"
+
+log = "0.4"
+anyhow = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+toml = "1.1"
+
+imara-diff = "0.2.0"
+encoding_rs = "0.8"
+
+chrono = { version = "0.4", default-features = false, features = ["alloc", "std"] }
+
+nucleo = "0.5.0"
+parking_lot = "0.12"
+globset = "0.4"
+regex-cursor = "0.1.5"
+
+[dev-dependencies]
+quickcheck = "1"
+indoc = "2.0.6"

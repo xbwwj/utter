@@ -177,7 +177,6 @@ pub fn line_numbers<'doc>(
 
                 let relative = line_number == LineNumber::Relative
                     && mode != Mode::Insert
-                    && is_focused
                     && current_line != line;
 
                 let display_num = if relative {

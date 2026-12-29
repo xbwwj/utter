@@ -39,6 +39,11 @@ pub trait ScriptHost {
     fn keymap_description(&self, _binding: &str) -> Option<String> {
         None
     }
+
+    /// Called by the terminal renderer right before a frame is composed.
+    /// Hosts can use this to recompute plugin decorations for the current
+    /// document/view state.
+    fn pre_render(&self, _editor: &mut Editor) {}
 }
 
 thread_local! {
@@ -75,4 +80,10 @@ pub fn command_doc(name: &str) -> Option<String> {
 
 pub fn keymap_description(binding: &str) -> Option<String> {
     host().and_then(|host| host.keymap_description(binding))
+}
+
+pub fn pre_render(editor: &mut Editor) {
+    if let Some(host) = host() {
+        host.pre_render(editor);
+    }
 }

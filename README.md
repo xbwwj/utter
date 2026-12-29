@@ -16,9 +16,14 @@ Dependencies:
   `https://github.com/helix-editor/helix` pinned to rev
   `ffcec2edeb996a0169ca50e5d3e707cf1a1fb4b4`.
 - `helix-term` is vendored under `vendor/helix-term` because Utter adds a small
-  scripting seam to its private command dispatch/completion code.
+  scripting seam to its private command dispatch/completion code and a render
+  hook for plugin decorations.
 - `helix-view` is vendored under `vendor/helix-view` because Utter changes its
-  private theme loader/embedded theme handling.
+  private theme loader/embedded theme handling and adds the plugin decoration
+  store/rendering annotations.
+- `helix-core` is vendored under `vendor/helix-core` because Utter extends text
+  annotations with conceal ranges, owned styled inline text and syntax layer
+  enumeration for plugin queries.
 - `helix-loader` is vendored under `vendor/helix-loader` to remove the embedded
   `languages.toml` data and all TOML config file loading. Unmodified Helix crates
   are redirected to the vendored crates via Cargo `[patch]`.
@@ -146,6 +151,43 @@ Runtime editor API:
 Options are validated when assigned and are only writable during startup
 configuration. Keymaps use Helix key notation (`C-s`, `space h`); `<C-s>` is
 also accepted. V0 keymap values are command strings only.
+
+Rendering / plugin API:
+
+- `utter.events.on("render", handler)` registers a callback invoked before each
+  frame is composed. `ctx` contains `bufferId`, `language`, `path`, `revision`,
+  `mode`, `cursor: { row, col }`, `width`, `height` and `lineCount`.
+  The callback should call `utter.decorations.set(...)` synchronously.
+- `utter.decorations.set(name, marks)` attaches a visual decoration layer to the
+  current document; `utter.decorations.clear(name)` removes it. Positions are
+  zero-based document rows and character (Unicode scalar) columns.
+
+  Marks are plain objects with a `type`:
+
+  - `{ type: "hide", range }` hides a source range.
+  - `{ type: "replace", range, content }` hides a range and renders `content` in
+    its place.
+  - `{ type: "text", at: { row, col }, content }` inserts inline virtual text.
+  - `{ type: "highlight", range, style }` patches a highlight over a range.
+  - `{ type: "lineBackground", startRow, endRow, style }` fills full visual line
+    backgrounds for a row range.
+  - `{ type: "virtualLines", row, placement: "above" | "below", lines }` inserts
+    virtual lines around a document row.
+
+  `range` is `{ start: { row, col }, end: { row, col } }`. `content` is a string
+  or an array of strings / `{ text, style }` spans. `style` is either a theme
+  highlight scope (e.g. `"markup.link.url"`) or a theme TOML style object
+  (`{ fg: "#ff0000", bg: "gray", modifiers: ["bold"] }`). Marks are hidden while
+  the cursor is on their row (anti-conceal) unless `keepOnCursorLine: true`.
+- `utter.text.width(text)` returns the terminal display width of a string.
+- `utter.treesitter.query(language, source)` compiles/reuses a Tree-sitter query
+  for a configured language; `.captures()` returns `{ capture, node }` entries
+  for the current document (including injected layers). Node objects expose
+  `type`, `start`/`end` positions, `text` and `children`.
+- `examples/plugins/render-markdown.js` is a reference plugin implementing
+  tables, todo checkboxes, code block backgrounds, links, and list/heading
+  highlighting. It uses the `markdown_inline` grammar/language defined in
+  `examples/languages/markdown.js`; try it with `examples/render-markdown.md`.
 
 Command line:
 

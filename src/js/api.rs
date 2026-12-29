@@ -243,6 +243,53 @@ pub(crate) fn register<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<ConfigState>>) -> 
         )?,
     )?;
 
+    globals.set(
+        "__utterSetDecorations",
+        Function::new(
+            ctx.clone(),
+            move |ctx: Ctx<'js>, name: String, marks_json: String| -> JsResult<()> {
+                let result = with_editor(&ctx, |editor| {
+                    super::decorations::set_decorations(editor, &name, &marks_json)
+                })?;
+                result.map_err(|err| Exception::throw_message(&ctx, &err))
+            },
+        )?,
+    )?;
+    globals.set(
+        "__utterTextWidth",
+        Function::new(ctx.clone(), |text: String| -> usize {
+            super::decorations::text_width(&text)
+        })?,
+    )?;
+    let query_state = state.clone();
+    globals.set(
+        "__utterQueryNew",
+        Function::new(
+            ctx.clone(),
+            move |ctx: Ctx<'js>, language: String, source: String| -> JsResult<usize> {
+                let mut state = query_state.borrow_mut();
+                let result = with_editor(&ctx, |editor| {
+                    super::decorations::create_query(&mut state, editor, &language, &source)
+                })?;
+                result.map_err(|err| Exception::throw_message(&ctx, &err))
+            },
+        )?,
+    )?;
+    let capture_state = state.clone();
+    globals.set(
+        "__utterQueryCaptures",
+        Function::new(
+            ctx.clone(),
+            move |ctx: Ctx<'js>, id: usize| -> JsResult<String> {
+                let state = capture_state.borrow();
+                let result = with_editor(&ctx, |editor| {
+                    super::decorations::query_captures(&state, editor, id)
+                })?;
+                result.map_err(|err| Exception::throw_message(&ctx, &err))
+            },
+        )?,
+    )?;
+
     globals.set("__utterSetStatus", Function::new(ctx.clone(), set_status)?)?;
     globals.set("__utterSetError", Function::new(ctx.clone(), set_error)?)?;
     globals.set(

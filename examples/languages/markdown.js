@@ -4,6 +4,36 @@ const rev = "f969cd3ae3f9fbd4e43205431d0ae286014c05b5";
 
 import highlights from "https://raw.githubusercontent.com/tree-sitter-grammars/tree-sitter-markdown/f969cd3ae3f9fbd4e43205431d0ae286014c05b5/tree-sitter-markdown/queries/highlights.scm" with { type: "text" };
 import injections from "https://raw.githubusercontent.com/tree-sitter-grammars/tree-sitter-markdown/f969cd3ae3f9fbd4e43205431d0ae286014c05b5/tree-sitter-markdown/queries/injections.scm" with { type: "text" };
+import inlineHighlights from "https://raw.githubusercontent.com/tree-sitter-grammars/tree-sitter-markdown/f969cd3ae3f9fbd4e43205431d0ae286014c05b5/tree-sitter-markdown-inline/queries/highlights.scm" with { type: "text" };
+
+// The upstream queries use legacy TextMate-style capture names (`text.*`)
+// while Helix themes use `markup.*` captures. Map them so syntax
+// highlighting actually works with the editor's themes.
+function normalizeHighlights(query) {
+  return query
+    .replaceAll("@text.title", "@markup.heading")
+    .replaceAll("@text.literal", "@markup.raw")
+    .replaceAll("@text.uri", "@markup.link.url")
+    .replaceAll("@text.reference", "@markup.link.text")
+    .replaceAll("@text.emphasis", "@markup.italic")
+    .replaceAll("@text.strong", "@markup.bold");
+}
+
+// Also inject markdown_inline into pipe table cells so inline markup works
+// inside tables (the upstream query only injects `(inline)` nodes).
+const injectionsWithTableCells = `${injections}
+((inline) @injection.content
+  (#set! injection.language "markdown_inline")
+  (#set! injection.include-unnamed-children))
+((pipe_table_cell) @injection.content
+  (#set! injection.language "markdown_inline")
+  (#set! injection.include-unnamed-children))
+(fenced_code_block
+  (info_string
+    (language) @injection.language)
+  (code_fence_content) @injection.content
+  (#set! injection.include-unnamed-children))
+`;
 
 export const grammar = {
   source: {
@@ -11,6 +41,22 @@ export const grammar = {
     rev,
     subpath: "tree-sitter-markdown",
   },
+};
+
+export const inlineGrammar = {
+  source: {
+    git: "https://github.com/tree-sitter-grammars/tree-sitter-markdown",
+    rev,
+    subpath: "tree-sitter-markdown-inline",
+  },
+};
+
+export const inlineLanguage = {
+  scope: "source.markdown_inline",
+  injectionRegex: "markdown_inline",
+  fileTypes: [],
+  grammar: "markdown_inline",
+  queries: { highlights: normalizeHighlights(inlineHighlights) },
 };
 
 export const languageServer = {
@@ -49,11 +95,16 @@ export const language = {
     "`": "`",
   },
   grammar: "markdown",
-  queries: { highlights, injections },
+  queries: {
+    highlights: normalizeHighlights(highlights),
+    injections: injectionsWithTableCells,
+  },
 };
 
 utter.grammars.define("markdown", grammar);
+utter.grammars.define("markdown_inline", inlineGrammar);
 utter.languageServers.define("marksman", languageServer);
 utter.languages.define("markdown", language);
+utter.languages.define("markdown_inline", inlineLanguage);
 
 export default language;

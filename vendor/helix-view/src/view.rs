@@ -523,6 +523,8 @@ impl View {
             ));
         }
 
+        crate::decorations::add_view_annotations(doc, self.id, theme, &mut text_annotations);
+
         text_annotations
     }
 

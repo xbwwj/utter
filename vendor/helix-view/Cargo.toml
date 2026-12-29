@@ -29,6 +29,7 @@ helix-dap = { git = "https://github.com/helix-editor/helix", rev = "ffcec2edeb99
 helix-vcs = { git = "https://github.com/helix-editor/helix", rev = "ffcec2edeb996a0169ca50e5d3e707cf1a1fb4b4" }
 
 bitflags = "2.12"
+unicode-segmentation = "1.13"
 foldhash = "0.2"
 anyhow = "1"
 termina = { version = "0.3", optional = true }

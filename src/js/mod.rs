@@ -1,5 +1,6 @@
 pub(crate) mod api;
 pub mod config;
+pub(crate) mod decorations;
 pub(crate) mod grammars;
 pub(crate) mod host;
 pub(crate) mod languages;
@@ -33,6 +34,7 @@ pub(crate) struct ConfigState {
     pub(crate) language_servers: HashMap<String, JsonValue>,
     pub(crate) language_queries: HashMap<String, HashMap<String, String>>,
     pub(crate) grammars: HashMap<String, JsonValue>,
+    pub(crate) queries: Vec<decorations::TsQuery>,
 }
 
 impl ConfigState {
@@ -48,6 +50,7 @@ impl ConfigState {
             language_servers: HashMap::new(),
             language_queries: HashMap::new(),
             grammars: HashMap::new(),
+            queries: Vec::new(),
         })
     }
 }
@@ -217,6 +220,24 @@ impl JsEngine {
         })
     }
 
+    /// Invoke JS render listeners for the current editor state. Called from
+    /// the terminal render loop right before a frame is composed. JS is
+    /// expected to call `utter.decorations.set(...)` synchronously.
+    pub fn run_render_hooks(&self, editor: &mut helix_view::Editor) -> Result<(), String> {
+        let ctx_json = render_context(editor)?;
+        self.set_deadline();
+        let result = self.context.with(|ctx| -> Result<(), String> {
+            let func: Function = ctx
+                .globals()
+                .get("__utterDispatchRender")
+                .map_err(|err| format_caught(&ctx, CaughtError::from_error(&ctx, err)))?;
+            func.call::<_, ()>((ctx_json,))
+                .map_err(|err| format_caught(&ctx, CaughtError::from_error(&ctx, err)))
+        });
+        self.clear_deadline();
+        result
+    }
+
     pub fn build_language_loader(&self) -> Result<helix_core::syntax::Loader, String> {
         languages::build_loader(&self.state.borrow())
     }
@@ -321,4 +342,25 @@ fn format_caught<'js>(ctx: &Ctx<'js>, error: CaughtError<'js>) -> String {
             .unwrap_or_else(|| "JavaScript exception".to_string()),
         CaughtError::Error(err) => err.to_string(),
     }
+}
+
+
+fn render_context(editor: &helix_view::Editor) -> Result<String, String> {
+    let (view, doc) = helix_view::current_ref!(editor);
+    let text = doc.text().slice(..);
+    let cursor = doc.selection(view.id).primary().cursor(text);
+    let row = text.char_to_line(cursor);
+    let col = cursor - text.line_to_char(row);
+    let value = serde_json::json!({
+        "bufferId": doc.id().to_string(),
+        "language": doc.language_name(),
+        "path": doc.path().map(|path| path.display().to_string()),
+        "revision": doc.version(),
+        "mode": format!("{:?}", editor.mode()).to_lowercase(),
+        "cursor": { "row": row, "col": col },
+        "width": view.inner_width(doc),
+        "height": view.inner_height(),
+        "lineCount": doc.text().len_lines(),
+    });
+    serde_json::to_string(&value).map_err(|err| err.to_string())
 }

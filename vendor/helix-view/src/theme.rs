@@ -253,6 +253,33 @@ pub struct Theme {
     rainbow_length: usize,
 }
 
+/// Highlight indices above this value refer to concrete styles interned at
+/// runtime (for example from JS plugin decoration styles) instead of the
+/// scopes of a particular theme. Keeping them in a global registry makes the
+/// indices independent of theme changes.
+const RUNTIME_HIGHLIGHT_START: u32 = 0x8000_0000;
+
+static RUNTIME_STYLES: LazyLock<RwLock<Vec<Style>>> =
+    LazyLock::new(|| RwLock::new(Vec::new()));
+
+/// Intern a concrete style and return a `Highlight` index that renders it.
+/// Identical styles share the same index. The mapping is independent of any
+/// theme instance.
+pub fn runtime_highlight(style: Style) -> Highlight {
+    let mut styles = RUNTIME_STYLES.write();
+    if let Some(index) = styles.iter().position(|existing| *existing == style) {
+        return Highlight::new(RUNTIME_HIGHLIGHT_START + index as u32);
+    }
+    let index = styles.len();
+    styles.push(style);
+    Highlight::new(RUNTIME_HIGHLIGHT_START + index as u32)
+}
+
+fn runtime_style(highlight: Highlight) -> Option<Style> {
+    let offset = highlight.get().checked_sub(RUNTIME_HIGHLIGHT_START)? as usize;
+    RUNTIME_STYLES.read().get(offset).copied()
+}
+
 impl From<Value> for Theme {
     fn from(value: Value) -> Self {
         let (theme, warnings) = Theme::from_toml(value);
@@ -379,14 +406,24 @@ impl Theme {
     pub fn highlight(&self, highlight: Highlight) -> Style {
         if let Some((red, green, blue)) = Self::decode_rgb_highlight(highlight) {
             Style::new().fg(Color::Rgb(red, green, blue))
+        } else if highlight.get() >= RUNTIME_HIGHLIGHT_START {
+            runtime_style(highlight).unwrap_or_default()
         } else {
-            self.highlights[highlight.idx()]
+            // A stale index (for example from a theme that has since been
+            // replaced) must never panic the renderer.
+            self.highlights
+                .get(highlight.idx())
+                .copied()
+                .unwrap_or_default()
         }
     }
 
     #[inline]
     pub fn scope(&self, highlight: Highlight) -> &str {
-        &self.scopes[highlight.idx()]
+        self.scopes
+            .get(highlight.idx())
+            .map(String::as_str)
+            .unwrap_or("")
     }
 
     pub fn name(&self) -> &str {
@@ -475,6 +512,15 @@ impl Theme {
         };
         (theme, load_errors)
     }
+}
+
+/// Parse a single theme style value (theme TOML syntax: `{ fg = <color>, bg = <color>,
+/// modifiers = [...] }` or a bare color) using the default palette.
+pub fn parse_style_value(value: Value) -> Result<Style, String> {
+    let palette = ThemePalette::default();
+    let mut style = Style::default();
+    palette.parse_style(&mut style, value)?;
+    Ok(style)
 }
 
 struct ThemePalette {

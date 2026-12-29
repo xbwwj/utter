@@ -22,6 +22,7 @@ use helix_core::{
     unicode::width::UnicodeWidthStr,
     visual_offset_from_block, Change, Position, Range, Selection, Transaction,
 };
+use helix_view::decorations::DecorationKind;
 use helix_view::{
     annotations::diagnostics::DiagnosticFilter,
     document::{Mode, SCRATCH_BUFFER_NAME},
@@ -143,6 +144,52 @@ impl EditorView {
             overlays.push(overlay);
         }
 
+        let plugin_marks = doc.visible_decorations(view.id);
+        let mut plugin_line_backgrounds = Vec::new();
+        let mut plugin_virtual_lines = Vec::new();
+        for mark in &plugin_marks {
+            match &mark.kind {
+                DecorationKind::Highlight { range, style } if range.start < range.end => {
+                    if let Some(highlight) = style.resolve(Some(theme)) {
+                        overlays.push(OverlayHighlights::Homogeneous {
+                            highlight,
+                            ranges: vec![range.clone()],
+                        });
+                    }
+                }
+                DecorationKind::LineBackground {
+                    start_row,
+                    end_row,
+                    style,
+                } => {
+                    plugin_line_backgrounds.push((
+                        *start_row,
+                        *end_row,
+                        style.resolve_style(theme),
+                    ));
+                }
+                DecorationKind::VirtualLines { anchor_row, lines } => {
+                    let lines = lines
+                        .iter()
+                        .map(|line| {
+                            line.iter()
+                                .map(|span| {
+                                    let style = span
+                                        .style
+                                        .as_ref()
+                                        .map(|style| style.resolve_style(theme))
+                                        .unwrap_or_else(|| theme.get("ui.text"));
+                                    (span.text.clone(), style)
+                                })
+                                .collect()
+                        })
+                        .collect();
+                    plugin_virtual_lines.push((*anchor_row, lines));
+                }
+                _ => {}
+            }
+        }
+
         Self::doc_diagnostics_highlights_into(doc, theme, &mut overlays);
 
         if is_focused {
@@ -205,6 +252,14 @@ impl EditorView {
             inline_diagnostic_config,
             config.end_of_line_diagnostics,
         ));
+        if !plugin_line_backgrounds.is_empty() || !plugin_virtual_lines.is_empty() {
+            decorations.add_decoration(text_decorations::PluginDecorations::new(
+                plugin_line_backgrounds,
+                plugin_virtual_lines,
+                inner,
+            ));
+        }
+
         render_document(
             surface,
             inner,

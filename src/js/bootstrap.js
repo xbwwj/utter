@@ -223,6 +223,88 @@ globalThis.utter = (() => {
         },
     };
 
+    const renderListeners = [];
+
+    // Called by the Rust render loop before each frame.
+    globalThis.__utterDispatchRender = function (ctxJson) {
+        const ctx = JSON.parse(ctxJson);
+        for (const handler of renderListeners.slice()) {
+            try {
+                handler(ctx);
+            } catch (err) {
+                console.error(
+                    'render hook failed:',
+                    err && err.stack ? err.stack : String(err),
+                );
+            }
+        }
+    };
+
+    const events = {
+        on(name, handler) {
+            if (name !== 'render') {
+                throw new Error(
+                    `utter.events.on: unsupported event '${String(name)}' (expected 'render')`,
+                );
+            }
+            if (typeof handler !== 'function') {
+                throw new TypeError('utter.events.on expects a function handler');
+            }
+            renderListeners.push(handler);
+            return () => {
+                const index = renderListeners.indexOf(handler);
+                if (index >= 0) renderListeners.splice(index, 1);
+            };
+        },
+    };
+
+    const decorations = {
+        set(name, marks) {
+            if (typeof name !== 'string' || name.length === 0) {
+                throw new TypeError(
+                    'utter.decorations.set expects a non-empty string layer name',
+                );
+            }
+            if (!Array.isArray(marks)) {
+                throw new TypeError('utter.decorations.set expects an array of marks');
+            }
+            __utterSetDecorations(
+                name,
+                stringifyValue(marks, `utter.decorations.set(${name})`),
+            );
+        },
+        clear(name) {
+            if (typeof name !== 'string' || name.length === 0) {
+                throw new TypeError(
+                    'utter.decorations.clear expects a non-empty string layer name',
+                );
+            }
+            __utterSetDecorations(name, '[]');
+        },
+    };
+
+    const text = {
+        width(value) {
+            return __utterTextWidth(String(value));
+        },
+    };
+
+    const treesitter = {
+        query(language, source) {
+            if (typeof language !== 'string' || language.length === 0) {
+                throw new TypeError(
+                    'utter.treesitter.query expects a non-empty language name',
+                );
+            }
+            const id = __utterQueryNew(language, String(source));
+            return {
+                captures() {
+                    return JSON.parse(__utterQueryCaptures(id));
+                },
+            };
+        },
+    };
+
     const editor = {
         setStatus(msg) {
             __utterSetStatus(String(msg));
@@ -249,6 +331,10 @@ globalThis.utter = (() => {
         languageServers,
         grammars,
         commands: commandsApi,
+        events,
+        decorations,
+        text,
+        treesitter,
         editor,
         // Internal helpers used by the Rust host.
         __utterHasCommand(name) {

@@ -259,6 +259,8 @@ impl Application {
     }
 
     async fn render(&mut self) {
+        crate::scripting::pre_render(&mut self.editor);
+
         if self.compositor.full_redraw {
             self.terminal.clear().expect("Cannot clear the terminal");
             self.compositor.full_redraw = false;
@@ -289,6 +291,38 @@ impl Application {
 
         let pos = pos.map(|pos| (pos.col as u16, pos.row as u16));
         self.terminal.draw(pos, kind).unwrap();
+    }
+
+    #[cfg(feature = "integration")]
+    pub fn screen_cell_bg(&self, row: u16, col: u16) -> helix_view::graphics::Color {
+        let buffer = self.terminal.backend().buffer();
+        buffer[(col, row)].bg
+    }
+
+    #[cfg(feature = "integration")]
+    pub fn screen_cell_fg(&self, row: u16, col: u16) -> helix_view::graphics::Color {
+        let buffer = self.terminal.backend().buffer();
+        buffer[(col, row)].fg
+    }
+
+    #[cfg(feature = "integration")]
+    pub fn screen_text(&self) -> String {
+        let buffer = self.terminal.backend().buffer();
+        let width = buffer.area.width as usize;
+        let mut out = String::new();
+        for cells in buffer.content.chunks(width) {
+            let mut line = String::new();
+            let mut skip = 0usize;
+            for cell in cells {
+                if skip == 0 {
+                    line.push_str(&cell.symbol);
+                }
+                skip = std::cmp::max(skip, helix_core::unicode::width::UnicodeWidthStr::width(cell.symbol.as_str())).saturating_sub(1);
+            }
+            out.push_str(line.trim_end());
+            out.push('\n');
+        }
+        out
     }
 
     pub async fn event_loop<S>(&mut self, input_stream: &mut S)
