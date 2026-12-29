@@ -658,7 +658,7 @@ impl std::str::FromStr for MappableCommand {
     type Err = anyhow::Error;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        if let Some(suffix) = s.strip_prefix(':') {
+        let mut command = if let Some(suffix) = s.strip_prefix(':') {
             let (name, args, _) = command_line::split(suffix);
             ensure!(!name.is_empty(), "Expected typable command name");
             typed::TYPABLE_COMMAND_MAP
@@ -687,19 +687,26 @@ impl std::str::FromStr for MappableCommand {
                     } else {
                         Err(err)
                     }
-                })
+                })?
         } else if let Some(suffix) = s.strip_prefix('@') {
             helix_view::input::parse_macro(suffix).map(|keys| Self::Macro {
                 name: s.to_string(),
                 keys,
-            })
+            })?
         } else {
             MappableCommand::STATIC_COMMAND_LIST
                 .iter()
                 .find(|cmd| cmd.name() == s)
                 .cloned()
-                .ok_or_else(|| anyhow!("No command named '{}'", s))
+                .ok_or_else(|| anyhow!("No command named '{}'", s))?
+        };
+
+        if let Some(description) = crate::scripting::keymap_description(s) {
+            if let MappableCommand::Typable { doc, .. } = &mut command {
+                *doc = description;
+            }
         }
+        Ok(command)
     }
 }
 

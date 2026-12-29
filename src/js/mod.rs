@@ -7,6 +7,7 @@ mod tests;
 pub use host::JsHost;
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -19,9 +20,22 @@ use serde_json::Value as JsonValue;
 
 const EVAL_TIMEOUT_MS: u64 = 5_000;
 
-#[derive(Default)]
 pub(crate) struct ConfigState {
     pub(crate) patch: JsonValue,
+    pub(crate) default_editor: JsonValue,
+    pub(crate) keymap_descriptions: HashMap<String, String>,
+}
+
+impl ConfigState {
+    pub(crate) fn new() -> Result<Self, String> {
+        let default_editor = serde_json::to_value(&helix_term::config::Config::default().editor)
+            .map_err(|err| format!("failed to serialize default editor config: {err}"))?;
+        Ok(Self {
+            patch: JsonValue::Object(Default::default()),
+            default_editor,
+            keymap_descriptions: HashMap::new(),
+        })
+    }
 }
 
 pub struct JsEngine {
@@ -53,9 +67,7 @@ impl JsEngine {
 
         let context =
             Context::full(&runtime).map_err(|err| format!("failed to create JS context: {err}"))?;
-        let state = Rc::new(RefCell::new(ConfigState {
-            patch: JsonValue::Object(Default::default()),
-        }));
+        let state = Rc::new(RefCell::new(ConfigState::new()?));
 
         context.with(|ctx| -> Result<(), String> {
             api::register(&ctx, state.clone())
@@ -144,7 +156,7 @@ impl JsEngine {
             let result: Result<bool, String> = (|| {
                 let utter = Self::utter_object(&ctx)?;
                 let func: Function = utter
-                    .get("__hasCommand")
+                    .get("__utterHasCommand")
                     .map_err(|err| format_caught(&ctx, CaughtError::from_error(&ctx, err)))?;
                 func.call::<_, bool>((name,))
                     .map_err(|err| format_caught(&ctx, CaughtError::from_error(&ctx, err)))
@@ -159,7 +171,7 @@ impl JsEngine {
             let result: Result<Vec<(String, String)>, String> = (|| {
                 let utter = Self::utter_object(&ctx)?;
                 let func: Function = utter
-                    .get("__commandListJson")
+                    .get("__utterCommandListJson")
                     .map_err(|err| format_caught(&ctx, CaughtError::from_error(&ctx, err)))?;
                 let json: String = func
                     .call(())
@@ -182,7 +194,7 @@ impl JsEngine {
             let result: Result<Option<String>, String> = (|| {
                 let utter = Self::utter_object(&ctx)?;
                 let func: Function = utter
-                    .get("__commandDoc")
+                    .get("__utterCommandDescription")
                     .map_err(|err| format_caught(&ctx, CaughtError::from_error(&ctx, err)))?;
                 func.call::<_, Option<String>>((name,))
                     .map_err(|err| format_caught(&ctx, CaughtError::from_error(&ctx, err)))
@@ -191,7 +203,15 @@ impl JsEngine {
         })
     }
 
-    /// Call a user-defined JS command `fn(args)` and format its return value.
+    pub fn keymap_description(&self, binding: &str) -> Option<String> {
+        self.state
+            .borrow()
+            .keymap_descriptions
+            .get(binding)
+            .cloned()
+    }
+
+    /// Call a user-defined JS command `handler({ args })` and format its return value.
     pub fn call_command(&self, name: &str, args: &str) -> Result<Option<String>, String> {
         let name = name.to_string();
         let args = args.to_string();
@@ -199,7 +219,7 @@ impl JsEngine {
         let result = self.context.with(|ctx| {
             let utter = Self::utter_object(&ctx)?;
             let func: Function = utter
-                .get("__callCommand")
+                .get("__utterCallCommand")
                 .map_err(|err| format_caught(&ctx, CaughtError::from_error(&ctx, err)))?;
             let value: Value = func
                 .call((name, args))

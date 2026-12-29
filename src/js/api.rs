@@ -5,7 +5,8 @@ use helix_view::Editor;
 use rquickjs::{Ctx, Exception, Function, Result as JsResult};
 use serde_json::Value as JsonValue;
 
-use super::{ConfigState, merge_json};
+use super::ConfigState;
+use super::config::{get_option, set_keymap, set_option};
 
 thread_local! {
     static ACTIVE_EDITOR: Cell<*mut Editor> = const { Cell::new(std::ptr::null_mut()) };
@@ -29,6 +30,10 @@ impl Drop for EditorGuard {
     }
 }
 
+fn editor_is_active() -> bool {
+    ACTIVE_EDITOR.with(|slot| !slot.get().is_null())
+}
+
 /// SAFETY: the pointer is only installed during a synchronous host call and
 /// JS never retains editor references. Native functions use it immediately and
 /// return before the outer `&mut Editor` is used again.
@@ -41,6 +46,17 @@ fn active_editor(ctx: &Ctx<'_>) -> JsResult<*mut Editor> {
         ))
     } else {
         Ok(ptr)
+    }
+}
+
+fn ensure_config_phase(ctx: &Ctx<'_>) -> JsResult<()> {
+    if editor_is_active() {
+        Err(Exception::throw_message(
+            ctx,
+            "utter.options and utter.keymaps can only be modified during startup configuration",
+        ))
+    } else {
+        Ok(())
     }
 }
 
@@ -65,21 +81,21 @@ fn set_error<'js>(ctx: Ctx<'js>, msg: String) -> JsResult<()> {
     })
 }
 
-fn current_path<'js>(ctx: Ctx<'js>) -> JsResult<Option<String>> {
+fn get_current_path<'js>(ctx: Ctx<'js>) -> JsResult<Option<String>> {
     with_editor(&ctx, |editor| {
         let (_, doc) = helix_view::current_ref!(editor);
         doc.path().map(|path| path.display().to_string())
     })
 }
 
-fn document_text<'js>(ctx: Ctx<'js>) -> JsResult<String> {
+fn get_text<'js>(ctx: Ctx<'js>) -> JsResult<String> {
     with_editor(&ctx, |editor| {
         let (_, doc) = helix_view::current_ref!(editor);
         doc.text().to_string()
     })
 }
 
-fn selection_text<'js>(ctx: Ctx<'js>) -> JsResult<String> {
+fn get_selection<'js>(ctx: Ctx<'js>) -> JsResult<String> {
     with_editor(&ctx, |editor| {
         let (_, doc) = helix_view::current_ref!(editor);
         let range = doc.selection(editor.tree.focus).primary();
@@ -110,41 +126,77 @@ fn console<'js>(ctx: Ctx<'js>, level: String, msg: String) -> JsResult<()> {
 pub(crate) fn register<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<ConfigState>>) -> JsResult<()> {
     let globals = ctx.globals();
 
-    let configure_state = state.clone();
+    let option_state = state.clone();
     globals.set(
-        "__utter_configure",
+        "__utterGetOption",
         Function::new(
             ctx.clone(),
-            move |ctx: Ctx<'js>, json: String| -> JsResult<()> {
-                let value: JsonValue = serde_json::from_str(&json)
+            move |ctx: Ctx<'js>, path_json: String| -> JsResult<Option<String>> {
+                let path: Vec<String> = serde_json::from_str(&path_json)
                     .map_err(|err| Exception::throw_message(&ctx, &err.to_string()))?;
-                if !value.is_object() {
-                    return Err(Exception::throw_message(
-                        &ctx,
-                        "utter.configure expects an object",
-                    ));
-                }
-                merge_json(&mut configure_state.borrow_mut().patch, value);
-                Ok(())
+                get_option(&option_state.borrow(), &path)
+                    .map_err(|err| Exception::throw_message(&ctx, &err))
             },
         )?,
     )?;
 
+    let option_state = state.clone();
     globals.set(
-        "__utter_set_status",
-        Function::new(ctx.clone(), set_status)?,
+        "__utterSetOption",
+        Function::new(
+            ctx.clone(),
+            move |ctx: Ctx<'js>, path_json: String, value_json: String| -> JsResult<()> {
+                ensure_config_phase(&ctx)?;
+                let path: Vec<String> = serde_json::from_str(&path_json)
+                    .map_err(|err| Exception::throw_message(&ctx, &err.to_string()))?;
+                let value: JsonValue = serde_json::from_str(&value_json)
+                    .map_err(|err| Exception::throw_message(&ctx, &err.to_string()))?;
+                set_option(&mut option_state.borrow_mut(), &path, value)
+                    .map_err(|err| Exception::throw_message(&ctx, &err))
+            },
+        )?,
     )?;
-    globals.set("__utter_set_error", Function::new(ctx.clone(), set_error)?)?;
+
+    let keymap_state = state.clone();
     globals.set(
-        "__utter_current_path",
-        Function::new(ctx.clone(), current_path)?,
+        "__utterSetKeymap",
+        Function::new(
+            ctx.clone(),
+            move |ctx: Ctx<'js>,
+                  mode: String,
+                  lhs: String,
+                  rhs: String,
+                  description: Option<String>|
+                  -> JsResult<()> {
+                ensure_config_phase(&ctx)?;
+                set_keymap(
+                    &mut keymap_state.borrow_mut(),
+                    &mode,
+                    &lhs,
+                    &rhs,
+                    description,
+                )
+                .map_err(|err| Exception::throw_message(&ctx, &err))
+            },
+        )?,
     )?;
-    globals.set("__utter_text", Function::new(ctx.clone(), document_text)?)?;
+
+    globals.set("__utterSetStatus", Function::new(ctx.clone(), set_status)?)?;
+    globals.set("__utterSetError", Function::new(ctx.clone(), set_error)?)?;
     globals.set(
-        "__utter_selection",
-        Function::new(ctx.clone(), selection_text)?,
+        "__utterGetCurrentPath",
+        Function::new(ctx.clone(), get_current_path)?,
     )?;
-    globals.set("__utter_console", Function::new(ctx.clone(), console)?)?;
+    globals.set("__utterGetText", Function::new(ctx.clone(), get_text)?)?;
+    globals.set(
+        "__utterGetSelection",
+        Function::new(ctx.clone(), get_selection)?,
+    )?;
+    globals.set("__utterConsole", Function::new(ctx.clone(), console)?)?;
+    globals.set(
+        "__utterIsEditorActive",
+        Function::new(ctx.clone(), move || editor_is_active())?,
+    )?;
 
     Ok(())
 }

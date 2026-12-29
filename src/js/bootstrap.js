@@ -1,71 +1,173 @@
 globalThis.utter = (() => {
     const commands = Object.create(null);
 
-    function configure(obj) {
-        if (obj === null || typeof obj !== 'object' || Array.isArray(obj)) {
-            throw new TypeError('utter.configure expects an object');
+    function ensureConfigurable() {
+        if (__utterIsEditorActive()) {
+            throw new Error(
+                'utter.options and utter.keymaps can only be modified during startup configuration',
+            );
         }
-        __utter_configure(JSON.stringify(obj));
     }
 
-    function command(name, fn, opts) {
-        if (typeof name !== 'string' || name.length === 0) {
-            throw new TypeError('utter.command expects a non-empty string name');
+    function stringifyValue(value, what) {
+        if (value === undefined) {
+            throw new TypeError(`${what} cannot be undefined`);
         }
-        if (name === 'js') {
-            throw new TypeError("'js' is a reserved command name");
+        let json;
+        try {
+            json = JSON.stringify(value);
+        } catch (err) {
+            throw new TypeError(`${what} must be JSON-serializable: ${err.message}`);
         }
-        if (typeof fn !== 'function') {
-            throw new TypeError('utter.command expects a function');
+        if (json === undefined) {
+            throw new TypeError(`${what} must be JSON-serializable`);
         }
-        let doc = '';
-        if (typeof opts === 'string') {
-            doc = opts;
-        } else if (opts && typeof opts.doc === 'string') {
-            doc = opts.doc;
-        }
-        commands[name] = { fn, doc };
+        return json;
     }
+
+    function wrapOptions(path) {
+        return new Proxy(
+            {},
+            {
+                get(_target, prop) {
+                    if (typeof prop !== 'string' || prop === 'then') {
+                        return undefined;
+                    }
+                    const json = __utterGetOption(
+                        JSON.stringify(path.concat(prop)),
+                    );
+                    if (typeof json !== 'string') {
+                        return undefined;
+                    }
+                    const value = JSON.parse(json);
+                    if (
+                        value !== null &&
+                        typeof value === 'object' &&
+                        !Array.isArray(value)
+                    ) {
+                        return wrapOptions(path.concat(prop));
+                    }
+                    return value;
+                },
+                set(_target, prop, value) {
+                    if (typeof prop !== 'string') {
+                        return false;
+                    }
+                    ensureConfigurable();
+                    __utterSetOption(
+                        JSON.stringify(path.concat(prop)),
+                        stringifyValue(value, `utter.options.${path.concat(prop).join('.')}`),
+                    );
+                    return true;
+                },
+            },
+        );
+    }
+
+    const options = wrapOptions([]);
+
+    const keymaps = {
+        set(mode, lhs, rhs, opts) {
+            if (typeof mode !== 'string' || mode.length === 0) {
+                throw new TypeError('utter.keymaps.set expects a mode string');
+            }
+            if (typeof lhs !== 'string' || lhs.length === 0) {
+                throw new TypeError('utter.keymaps.set expects a key string');
+            }
+            if (typeof rhs !== 'string' || rhs.length === 0) {
+                throw new TypeError('utter.keymaps.set expects a command string');
+            }
+            let description = null;
+            if (opts !== undefined) {
+                if (opts === null || typeof opts !== 'object' || Array.isArray(opts)) {
+                    throw new TypeError('utter.keymaps.set options must be an object');
+                }
+                if (opts.description !== undefined) {
+                    if (typeof opts.description !== 'string') {
+                        throw new TypeError('keymap description must be a string');
+                    }
+                    description = opts.description;
+                }
+            }
+            ensureConfigurable();
+            __utterSetKeymap(mode, lhs, rhs, description);
+        },
+    };
+
+    const commandsApi = {
+        register(name, handler, opts) {
+            if (typeof name !== 'string' || name.length === 0) {
+                throw new TypeError(
+                    'utter.commands.register expects a non-empty string name',
+                );
+            }
+            if (name === 'js') {
+                throw new TypeError("'js' is a reserved command name");
+            }
+            if (typeof handler !== 'function') {
+                throw new TypeError('utter.commands.register expects a function');
+            }
+            let description = '';
+            if (opts !== undefined) {
+                if (opts === null || typeof opts !== 'object' || Array.isArray(opts)) {
+                    throw new TypeError(
+                        'utter.commands.register options must be an object',
+                    );
+                }
+                if (opts.description !== undefined) {
+                    if (typeof opts.description !== 'string') {
+                        throw new TypeError('command description must be a string');
+                    }
+                    description = opts.description;
+                }
+            }
+            commands[name] = { handler, description };
+        },
+    };
 
     const editor = {
         setStatus(msg) {
-            __utter_set_status(String(msg));
+            __utterSetStatus(String(msg));
         },
         setError(msg) {
-            __utter_set_error(String(msg));
+            __utterSetError(String(msg));
         },
-        currentPath() {
-            return __utter_current_path() ?? null;
+        getCurrentPath() {
+            return __utterGetCurrentPath() ?? null;
         },
-        text() {
-            return __utter_text();
+        getText() {
+            return __utterGetText();
         },
-        selection() {
-            return __utter_selection();
+        getSelection() {
+            return __utterGetSelection();
         },
     };
 
     return {
-        configure,
-        command,
+        options,
+        keymaps,
+        commands: commandsApi,
         editor,
         // Internal helpers used by the Rust host.
-        __hasCommand(name) {
+        __utterHasCommand(name) {
             return name === 'js' || Object.prototype.hasOwnProperty.call(commands, name);
         },
-        __commandListJson() {
+        __utterCommandListJson() {
             return JSON.stringify(
-                Object.keys(commands).map((name) => [name, commands[name].doc]),
+                Object.keys(commands).map((name) => [
+                    name,
+                    commands[name].description,
+                ]),
             );
         },
-        __commandDoc(name) {
-            return commands[name] ? commands[name].doc : null;
+        __utterCommandDescription(name) {
+            return commands[name] ? commands[name].description : null;
         },
-        __callCommand(name, args) {
+        __utterCallCommand(name, args) {
             if (!Object.prototype.hasOwnProperty.call(commands, name)) {
                 throw new Error("no such command: '" + name + "'");
             }
-            return commands[name].fn(String(args));
+            return commands[name].handler({ args: String(args) });
         },
     };
 })();
@@ -83,7 +185,7 @@ globalThis.console = (() => {
                 return String(v);
             })
             .join(' ');
-        __utter_console(level, msg);
+        __utterConsole(level, msg);
     }
     return {
         log: (...args) => emit('log', args),

@@ -33,28 +33,38 @@ Without `-c`, Utter reads `$XDG_CONFIG_HOME/utter/init.js` (falling back to
 
 ## JS API (V0)
 
-```js
-utter.configure({
-  theme: "catppuccin_mocha",
-  editor: { "line-number": "relative" },
-  keys: { normal: { x: ":hello world" } },
-});
+The API follows browser-style lowerCamelCase naming and Neovim-like settings:
 
-utter.command("hello", (args) => `hello ${args}`, { doc: "Say hello" });
+```js
+utter.options.theme = "catppuccin_mocha";
+utter.options.lineNumber = "relative";
+utter.options.softWrap.enable = true;
+
+utter.commands.register(
+  "hello",
+  ({ args }) => `hello ${args}`,
+  { description: "Say hello" },
+);
+
+utter.keymaps.set("normal", "x", ":hello world", { description: "Say hello" });
 ```
 
 Runtime editor API:
 
 - `utter.editor.setStatus(msg)`
 - `utter.editor.setError(msg)`
-- `utter.editor.currentPath()`
-- `utter.editor.text()`
-- `utter.editor.selection()`
+- `utter.editor.getCurrentPath()`
+- `utter.editor.getText()`
+- `utter.editor.getSelection()`
+
+Options are validated when assigned and are only writable during startup
+configuration. Keymaps use Helix key notation (`C-s`, `space h`); `<C-s>` is
+also accepted. V0 keymap values are command strings only.
 
 Command line:
 
 - `:js <code>` evaluates JavaScript in the same runtime as `init.js`.
-- `:name args` calls a command registered with `utter.command`.
-- `:` completion includes JS commands and their `{ doc }`.
+- `:name args` calls a command registered with `utter.commands.register`.
+- `:` completion includes JS commands and their `{ description }`.
 
 See `examples/init.js` and `../V0.md` for details.

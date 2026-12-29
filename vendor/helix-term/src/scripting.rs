@@ -34,6 +34,11 @@ pub trait ScriptHost {
             .find(|(command, _)| command == name)
             .map(|(_, doc)| doc)
     }
+
+    /// Optional per-keymap description overriding the command documentation.
+    fn keymap_description(&self, _binding: &str) -> Option<String> {
+        None
+    }
 }
 
 thread_local! {
@@ -66,4 +71,8 @@ pub fn commands() -> Vec<(String, String)> {
 
 pub fn command_doc(name: &str) -> Option<String> {
     host().and_then(|host| host.command_doc(name))
+}
+
+pub fn keymap_description(binding: &str) -> Option<String> {
+    host().and_then(|host| host.keymap_description(binding))
 }

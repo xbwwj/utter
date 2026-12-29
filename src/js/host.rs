@@ -77,4 +77,8 @@ impl ScriptHost for JsHost {
     fn command_doc(&self, name: &str) -> Option<String> {
         self.engine.command_doc(name)
     }
+
+    fn keymap_description(&self, binding: &str) -> Option<String> {
+        self.engine.keymap_description(binding)
+    }
 }

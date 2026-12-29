@@ -83,8 +83,12 @@ async fn inline_js_error_is_reported() -> anyhow::Result<()> {
 #[tokio::test(flavor = "multi_thread")]
 async fn js_command_runs_from_keymap() -> anyhow::Result<()> {
     let script = r#"
-        utter.configure({ keys: { normal: { x: ':hello 123' } } });
-        utter.command('hello', (args) => 'MARKER_' + args, { doc: 'Say hello' });
+        utter.keymaps.set('normal', 'x', ':hello 123', { description: 'Say hello' });
+        utter.commands.register(
+          'hello',
+          ({ args }) => 'MARKER_' + args,
+          { description: 'Say hello' },
+        );
     "#;
     let (mut app, _host) = build_app(script)?;
     send_keys(&mut app, "x").await?;
@@ -96,7 +100,11 @@ async fn js_command_runs_from_keymap() -> anyhow::Result<()> {
 #[tokio::test(flavor = "multi_thread")]
 async fn js_command_runs_from_command_line() -> anyhow::Result<()> {
     let script = r#"
-        utter.command('hello', (args) => 'TYPED_' + args, { doc: 'Say hello' });
+        utter.commands.register(
+          'hello',
+          ({ args }) => 'TYPED_' + args,
+          { description: 'Say hello' },
+        );
     "#;
     let (mut app, _host) = build_app(script)?;
     send_keys(&mut app, ":hello 456<ret>").await?;
@@ -115,11 +123,11 @@ async fn editor_api_reads_current_document() -> anyhow::Result<()> {
     app.editor
         .open(&path, helix_view::editor::Action::Replace)?;
 
-    send_keys(&mut app, ":js utter.editor.text()<ret>").await?;
+    send_keys(&mut app, ":js utter.editor.getText()<ret>").await?;
     let text = status_text(&app).unwrap_or_default();
     assert!(text.contains("file content"), "unexpected text: {text:?}");
 
-    send_keys(&mut app, ":js utter.editor.currentPath()<ret>").await?;
+    send_keys(&mut app, ":js utter.editor.getCurrentPath()<ret>").await?;
     let current = status_text(&app).unwrap_or_default();
     assert!(
         current.ends_with(path.file_name().unwrap().to_str().unwrap()),
@@ -131,12 +139,44 @@ async fn editor_api_reads_current_document() -> anyhow::Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn options_are_applied_at_startup() -> anyhow::Result<()> {
+    let script = r#"
+        utter.options.scrolloff = 42;
+        utter.options.lineNumber = 'relative';
+        utter.options.softWrap.enable = true;
+    "#;
+    let (mut app, _host) = build_app(script)?;
+    assert_eq!(app.editor.config().scrolloff, 42);
+    assert_eq!(
+        app.editor.config().line_number,
+        helix_view::editor::LineNumber::Relative
+    );
+    assert_eq!(app.editor.config().soft_wrap.enable, Some(true));
+    quit(&mut app).await;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn options_cannot_be_modified_at_runtime() -> anyhow::Result<()> {
+    let (mut app, _host) = build_app("")?;
+    send_keys(&mut app, ":js utter.options.lineNumber = 'relative'<ret>").await?;
+    assert_eq!(status_severity(&app), Some(Severity::Error));
+    let message = status_text(&app).unwrap_or_default();
+    assert!(
+        message.contains("startup configuration"),
+        "unexpected error: {message:?}"
+    );
+    quit(&mut app).await;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn config_errors_still_build_default_config() -> anyhow::Result<()> {
     let host = Rc::new(JsHost::new().map_err(anyhow::Error::msg)?);
     helix_term::scripting::install_host(host.clone());
 
     let path = tempfile::NamedTempFile::new()?;
-    std::fs::write(path.path(), "utter.configure({ this is not js\n")?;
+    std::fs::write(path.path(), "utter.options.lineNumber = ;\n")?;
     let err = host
         .engine()
         .eval_file(path.path())
