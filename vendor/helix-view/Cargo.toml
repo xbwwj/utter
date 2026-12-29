@@ -1,0 +1,65 @@
+[package]
+name = "helix-view"
+description = "UI abstractions for use in backends"
+version = "25.7.1"
+authors = ["Blaž Hrastnik <blaz@mxxn.io>"]
+edition = "2021"
+license = "MPL-2.0"
+rust-version = "1.90"
+categories = ["editor"]
+repository = "https://github.com/helix-editor/helix"
+homepage = "https://helix-editor.com"
+
+[lib]
+bench = false
+
+[features]
+default = []
+term = ["termina", "crossterm"]
+unicode-lines = []
+bench = []
+
+[dependencies]
+helix-stdx = { git = "https://github.com/helix-editor/helix", rev = "ffcec2edeb996a0169ca50e5d3e707cf1a1fb4b4" }
+helix-core = { git = "https://github.com/helix-editor/helix", rev = "ffcec2edeb996a0169ca50e5d3e707cf1a1fb4b4" }
+helix-event = { git = "https://github.com/helix-editor/helix", rev = "ffcec2edeb996a0169ca50e5d3e707cf1a1fb4b4" }
+helix-loader = { git = "https://github.com/helix-editor/helix", rev = "ffcec2edeb996a0169ca50e5d3e707cf1a1fb4b4" }
+helix-lsp = { git = "https://github.com/helix-editor/helix", rev = "ffcec2edeb996a0169ca50e5d3e707cf1a1fb4b4" }
+helix-dap = { git = "https://github.com/helix-editor/helix", rev = "ffcec2edeb996a0169ca50e5d3e707cf1a1fb4b4" }
+helix-vcs = { git = "https://github.com/helix-editor/helix", rev = "ffcec2edeb996a0169ca50e5d3e707cf1a1fb4b4" }
+
+bitflags = "2.12"
+foldhash = "0.2"
+anyhow = "1"
+termina = { version = "0.3", optional = true }
+
+tempfile = "3.27.0"
+
+arc-swap = "1.9"
+
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "io-util", "io-std", "time", "process", "macros", "fs", "parking_lot"] }
+tokio-stream = "0.1"
+futures-util = { version = "0.3", features = ["std", "async-await"], default-features = false }
+
+slotmap = "1.1.1"
+
+chardetng = "1.0"
+same-file = "1.0.1"
+
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+toml = "1.1"
+log = "~0.4"
+
+parking_lot = "0.12"
+thiserror = "2.0"
+
+kstring = "2.0"
+
+[target.'cfg(windows)'.dependencies]
+clipboard-win = { version = "5.4", features = ["std"] }
+crossterm = { version = "0.28", optional = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+rustix = { version = "1.1", features = ["fs"] }

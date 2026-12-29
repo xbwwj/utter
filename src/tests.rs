@@ -171,6 +171,30 @@ async fn options_cannot_be_modified_at_runtime() -> anyhow::Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn default_theme_is_base_transparent() -> anyhow::Result<()> {
+    let (mut app, _host) = build_app("")?;
+    assert_eq!(app.editor.theme.name(), "base_transparent");
+    quit(&mut app).await;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn js_defined_theme_is_applied_at_startup() -> anyhow::Result<()> {
+    let script = r#"
+        utter.themes.define('integration-theme', {
+          inherits: 'base_transparent',
+          palette: { accent: '#7aa2f7' },
+          keyword: { fg: 'accent', modifiers: ['italic'] },
+        });
+        utter.options.theme = 'integration-theme';
+    "#;
+    let (mut app, _host) = build_app(script)?;
+    assert_eq!(app.editor.theme.name(), "integration-theme");
+    quit(&mut app).await;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn config_errors_still_build_default_config() -> anyhow::Result<()> {
     let host = Rc::new(JsHost::new().map_err(anyhow::Error::msg)?);
     helix_term::scripting::install_host(host.clone());

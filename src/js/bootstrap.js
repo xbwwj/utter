@@ -125,6 +125,29 @@ globalThis.utter = (() => {
         },
     };
 
+    const themes = {
+        define(name, definition) {
+            if (typeof name !== 'string' || name.length === 0) {
+                throw new TypeError(
+                    'utter.themes.define expects a non-empty string name',
+                );
+            }
+            if (
+                definition === null ||
+                typeof definition !== 'object' ||
+                Array.isArray(definition)
+            ) {
+                throw new TypeError(
+                    'utter.themes.define expects a theme definition object',
+                );
+            }
+            __utterDefineTheme(
+                name,
+                stringifyValue(definition, `utter.themes.define(${name})`),
+            );
+        },
+    };
+
     const editor = {
         setStatus(msg) {
             __utterSetStatus(String(msg));
@@ -146,6 +169,7 @@ globalThis.utter = (() => {
     return {
         options,
         keymaps,
+        themes,
         commands: commandsApi,
         editor,
         // Internal helpers used by the Rust host.

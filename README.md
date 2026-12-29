@@ -17,6 +17,9 @@ Dependencies:
   `ffcec2edeb996a0169ca50e5d3e707cf1a1fb4b4`.
 - `helix-term` is vendored under `vendor/helix-term` because Utter adds a small
   scripting seam to its private command dispatch/completion code.
+- `helix-view` is vendored under `vendor/helix-view` because Utter changes its
+  private theme loader/embedded theme handling. Unmodified Helix crates are
+  redirected to the vendored `helix-view` via Cargo `[patch]`.
 
 The V0 build skips tree-sitter grammar compilation by default (see
 `.cargo/config.toml`). Runtime assets are loaded from the repository's
@@ -36,7 +39,13 @@ Without `-c`, Utter reads `$XDG_CONFIG_HOME/utter/init.js` (falling back to
 The API follows browser-style lowerCamelCase naming and Neovim-like settings:
 
 ```js
-utter.options.theme = "catppuccin_mocha";
+utter.themes.define("my-theme", {
+  inherits: "base_transparent",
+  palette: { accent: "#7aa2f7" },
+  keyword: { fg: "accent", modifiers: ["italic"] },
+});
+
+utter.options.theme = "my-theme";
 utter.options.lineNumber = "relative";
 utter.options.softWrap.enable = true;
 
@@ -48,6 +57,17 @@ utter.commands.register(
 
 utter.keymaps.set("normal", "x", ":hello world", { description: "Say hello" });
 ```
+
+Themes:
+
+- The only built-in theme is `base_transparent` (transparent background, ANSI
+  palette); it is also the default theme.
+- No other themes are embedded or loaded from the Helix runtime/config theme
+  directories. Define all other themes with `utter.themes.define(name, def)`.
+- Theme definitions use Helix theme syntax: `palette`, `inherits`, scope keys
+  such as `"ui.background"`, `keyword`, `string`, etc.
+- Definitions are validated immediately; invalid definitions throw and are not
+  registered. `:theme <name>` and tab completion see registered themes.
 
 Runtime editor API:
 

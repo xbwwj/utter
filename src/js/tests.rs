@@ -66,7 +66,11 @@ fn options_are_set_and_read() {
     host.engine()
         .eval_inline(
             r#"
-            utter.options.theme = 'catppuccin_mocha';
+            utter.themes.define('options-test-theme', {
+              inherits: 'base_transparent',
+              keyword: 'red',
+            });
+            utter.options.theme = 'options-test-theme';
             utter.options.lineNumber = 'relative';
             utter.options.softWrap.enable = true;
             "#,
@@ -76,7 +80,10 @@ fn options_are_set_and_read() {
     let config = build_config(&host.engine().config_patch()).unwrap();
     assert_eq!(config.editor.line_number, LineNumber::Relative);
     assert_eq!(config.editor.soft_wrap.enable, Some(true));
-    assert!(config.theme.is_some());
+    assert_eq!(
+        config.theme.as_ref().map(|theme| theme.choose(None)),
+        Some("options-test-theme")
+    );
 
     assert_eq!(
         host.engine()
@@ -178,6 +185,65 @@ fn keymaps_and_commands_build_config() {
     };
     assert_eq!(command.name(), "hello");
     assert_eq!(command.doc(), "Say hello");
+}
+
+#[test]
+fn themes_are_defined_from_js() {
+    let engine = JsEngine::new().unwrap();
+    engine
+        .eval_inline(
+            r#"
+            utter.themes.define('test-js-theme', {
+              inherits: 'base_transparent',
+              palette: { accent: '#7aa2f7' },
+              keyword: { fg: 'accent', modifiers: ['italic'] },
+              string: '#9ece6a',
+            });
+            utter.options.theme = 'test-js-theme';
+            "#,
+        )
+        .unwrap();
+
+    let loader = helix_view::theme::Loader::new(&[]);
+    let theme = loader.load("test-js-theme").unwrap();
+    assert_eq!(theme.name(), "test-js-theme");
+    assert!(theme.try_get_exact("keyword").is_some());
+    assert!(theme.try_get_exact("string").is_some());
+
+    let names = helix_view::theme::theme_names();
+    assert!(names.contains(&"base_transparent".to_string()));
+    assert!(names.contains(&"test-js-theme".to_string()));
+
+    assert_eq!(loader.default().name(), "base_transparent");
+    assert_eq!(loader.default_theme(true).name(), "base_transparent");
+    assert_eq!(loader.default_theme(false).name(), "base_transparent");
+    assert!(loader.load("default").is_err());
+    assert!(loader.load("base16_default").is_err());
+    assert!(loader.load("catppuccin_mocha").is_err());
+}
+
+#[test]
+fn invalid_themes_throw_and_do_not_register() {
+    let engine = JsEngine::new().unwrap();
+
+    let err = engine
+        .eval_inline("utter.themes.define('bad-theme', { keyword: { fg: 'not-a-color' } })")
+        .unwrap_err();
+    assert!(!err.is_empty());
+    assert!(
+        !helix_view::theme::theme_names().contains(&"bad-theme".to_string()),
+        "invalid theme should not be registered"
+    );
+
+    let err = engine
+        .eval_inline("utter.themes.define('base_transparent', { keyword: 'red' })")
+        .unwrap_err();
+    assert!(err.contains("built-in"), "unexpected error: {err}");
+
+    let err = engine
+        .eval_inline("utter.themes.define('', { keyword: 'red' })")
+        .unwrap_err();
+    assert!(!err.is_empty());
 }
 
 #[test]
