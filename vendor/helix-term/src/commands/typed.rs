@@ -2567,7 +2567,7 @@ fn open_config(
 }
 
 fn open_workspace_config(
-    cx: &mut compositor::Context,
+    _cx: &mut compositor::Context,
     _args: Args,
     event: PromptEvent,
 ) -> anyhow::Result<()> {
@@ -2575,9 +2575,7 @@ fn open_workspace_config(
         return Ok(());
     }
 
-    cx.editor
-        .open(&helix_loader::workspace_config_file(), Action::Replace)?;
-    Ok(())
+    anyhow::bail!("workspace config.toml is not supported; configure Utter in JS")
 }
 
 fn open_log(cx: &mut compositor::Context, _args: Args, event: PromptEvent) -> anyhow::Result<()> {
@@ -2590,7 +2588,7 @@ fn open_log(cx: &mut compositor::Context, _args: Args, event: PromptEvent) -> an
 }
 
 fn refresh_config(
-    cx: &mut compositor::Context,
+    _cx: &mut compositor::Context,
     _args: Args,
     event: PromptEvent,
 ) -> anyhow::Result<()> {
@@ -2598,8 +2596,7 @@ fn refresh_config(
         return Ok(());
     }
 
-    cx.editor.config_events.0.send(ConfigEvent::Refresh)?;
-    Ok(())
+    anyhow::bail!("config reload is not implemented yet; edit init.js and restart Utter")
 }
 
 fn append_output(
@@ -3905,7 +3902,7 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
     TypableCommand {
         name: "config-reload",
         aliases: &[],
-        doc: "Refresh user config.",
+        doc: "Reload JS config (not implemented yet).",
         fun: refresh_config,
         completer: CommandCompleter::none(),
         signature: Signature {
@@ -3916,7 +3913,7 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
     TypableCommand {
         name: "config-open",
         aliases: &[],
-        doc: "Open the user config.toml file.",
+        doc: "Open the user JS config file.",
         fun: open_config,
         completer: CommandCompleter::none(),
         signature: Signature {
@@ -3927,7 +3924,7 @@ pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
     TypableCommand {
         name: "config-open-workspace",
         aliases: &[],
-        doc: "Open the workspace config.toml file.",
+        doc: "Workspace TOML config is not supported.",
         fun: open_workspace_config,
         completer: CommandCompleter::none(),
         signature: Signature {

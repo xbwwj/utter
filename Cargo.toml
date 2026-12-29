@@ -6,15 +6,18 @@ edition = "2024"
 [dependencies]
 helix-core = { git = "https://github.com/helix-editor/helix", rev = "ffcec2edeb996a0169ca50e5d3e707cf1a1fb4b4" }
 helix-event = { git = "https://github.com/helix-editor/helix", rev = "ffcec2edeb996a0169ca50e5d3e707cf1a1fb4b4" }
-helix-loader = { git = "https://github.com/helix-editor/helix", rev = "ffcec2edeb996a0169ca50e5d3e707cf1a1fb4b4" }
+helix-loader = { path = "vendor/helix-loader" }
 helix-term = { path = "vendor/helix-term", default-features = false, features = ["git"] }
 helix-view = { path = "vendor/helix-view" }
 
 anyhow = "1"
 log = "0.4"
-rquickjs = "0.15"
+rquickjs = { version = "0.15", features = ["loader"] }
 serde_json = "1"
 toml = "1.1"
+ureq = "3"
+url = "2"
+
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }
 
 [dev-dependencies]
@@ -24,4 +27,5 @@ termina = "0.3"
 tokio-stream = "0.1"
 
 [patch."https://github.com/helix-editor/helix"]
+helix-loader = { path = "vendor/helix-loader" }
 helix-view = { path = "vendor/helix-view" }

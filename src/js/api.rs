@@ -6,7 +6,8 @@ use rquickjs::{Ctx, Exception, Function, Result as JsResult};
 use serde_json::Value as JsonValue;
 
 use super::ConfigState;
-use super::config::{get_option, set_keymap, set_option};
+use super::config::{get_option, json_to_toml, set_keymap, set_option};
+use super::languages::{define_language, define_language_server};
 
 thread_local! {
     static ACTIVE_EDITOR: Cell<*mut Editor> = const { Cell::new(std::ptr::null_mut()) };
@@ -123,36 +124,6 @@ fn console<'js>(ctx: Ctx<'js>, level: String, msg: String) -> JsResult<()> {
     Ok(())
 }
 
-fn json_to_toml(value: &JsonValue) -> Result<toml::Value, String> {
-    Ok(match value {
-        JsonValue::Null => return Err("theme values cannot be null".to_string()),
-        JsonValue::Bool(value) => toml::Value::Boolean(*value),
-        JsonValue::Number(number) => {
-            if let Some(value) = number.as_i64() {
-                toml::Value::Integer(value)
-            } else if let Some(value) = number.as_f64() {
-                toml::Value::Float(value)
-            } else {
-                return Err(format!("unsupported number in theme: {number}"));
-            }
-        }
-        JsonValue::String(value) => toml::Value::String(value.clone()),
-        JsonValue::Array(values) => toml::Value::Array(
-            values
-                .iter()
-                .map(json_to_toml)
-                .collect::<Result<Vec<_>, String>>()?,
-        ),
-        JsonValue::Object(values) => {
-            let mut table = toml::map::Map::new();
-            for (key, value) in values {
-                table.insert(key.clone(), json_to_toml(value)?);
-            }
-            toml::Value::Table(table)
-        }
-    })
-}
-
 pub(crate) fn register<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<ConfigState>>) -> JsResult<()> {
     let globals = ctx.globals();
 
@@ -222,6 +193,36 @@ pub(crate) fn register<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<ConfigState>>) -> 
                     .map_err(|err| Exception::throw_message(&ctx, &err))?;
                 helix_view::theme::register_theme(name, definition)
                     .map_err(|err| Exception::throw_message(&ctx, &err.to_string()))
+            },
+        )?,
+    )?;
+
+    let language_state = state.clone();
+    globals.set(
+        "__utterDefineLanguage",
+        Function::new(
+            ctx.clone(),
+            move |ctx: Ctx<'js>, id: String, definition_json: String| -> JsResult<()> {
+                ensure_config_phase(&ctx)?;
+                let definition: JsonValue = serde_json::from_str(&definition_json)
+                    .map_err(|err| Exception::throw_message(&ctx, &err.to_string()))?;
+                define_language(&mut language_state.borrow_mut(), &id, &definition)
+                    .map_err(|err| Exception::throw_message(&ctx, &err))
+            },
+        )?,
+    )?;
+
+    let language_server_state = state.clone();
+    globals.set(
+        "__utterDefineLanguageServer",
+        Function::new(
+            ctx.clone(),
+            move |ctx: Ctx<'js>, name: String, definition_json: String| -> JsResult<()> {
+                ensure_config_phase(&ctx)?;
+                let definition: JsonValue = serde_json::from_str(&definition_json)
+                    .map_err(|err| Exception::throw_message(&ctx, &err.to_string()))?;
+                define_language_server(&mut language_server_state.borrow_mut(), &name, &definition)
+                    .map_err(|err| Exception::throw_message(&ctx, &err))
             },
         )?,
     )?;

@@ -1,6 +1,8 @@
 pub(crate) mod api;
 pub mod config;
 pub(crate) mod host;
+pub(crate) mod languages;
+pub(crate) mod module;
 #[cfg(test)]
 mod tests;
 
@@ -19,11 +21,15 @@ use rquickjs::{CaughtError, Context, Ctx, Function, Object, Runtime, Value};
 use serde_json::Value as JsonValue;
 
 const EVAL_TIMEOUT_MS: u64 = 5_000;
+const MODULE_EVAL_TIMEOUT_MS: u64 = 30_000;
 
 pub(crate) struct ConfigState {
     pub(crate) patch: JsonValue,
     pub(crate) default_editor: JsonValue,
     pub(crate) keymap_descriptions: HashMap<String, String>,
+    pub(crate) languages: HashMap<String, JsonValue>,
+    pub(crate) language_order: Vec<String>,
+    pub(crate) language_servers: HashMap<String, JsonValue>,
 }
 
 impl ConfigState {
@@ -34,6 +40,9 @@ impl ConfigState {
             patch: JsonValue::Object(Default::default()),
             default_editor,
             keymap_descriptions: HashMap::new(),
+            languages: HashMap::new(),
+            language_order: Vec::new(),
+            language_servers: HashMap::new(),
         })
     }
 }
@@ -65,6 +74,7 @@ impl JsEngine {
             deadline != 0 && now_ms() >= deadline
         })));
 
+        runtime.set_loader(module::UtterResolver, module::UtterModuleLoader::new());
         let context =
             Context::full(&runtime).map_err(|err| format!("failed to create JS context: {err}"))?;
         let state = Rc::new(RefCell::new(ConfigState::new()?));
@@ -90,32 +100,31 @@ impl JsEngine {
     }
 
     fn set_deadline(&self) {
+        self.set_deadline_for(EVAL_TIMEOUT_MS);
+    }
+
+    fn set_deadline_for(&self, timeout_ms: u64) {
         self.deadline_ms
-            .store(now_ms().saturating_add(EVAL_TIMEOUT_MS), Ordering::Relaxed);
+            .store(now_ms().saturating_add(timeout_ms), Ordering::Relaxed);
     }
 
     fn clear_deadline(&self) {
         self.deadline_ms.store(0, Ordering::Relaxed);
     }
 
-    /// Evaluate an init script, ignoring its return value.
+    /// Evaluate the init config as an ES module, allowing `import`/`export`.
     pub fn eval_file(&self, path: &Path) -> Result<(), String> {
-        let source = std::fs::read_to_string(path)
-            .map_err(|err| format!("failed to read {}: {err}", path.display()))?;
-        let filename = path.display().to_string();
-        let mut options = EvalOptions::default();
-        options.global = true;
-        options.strict = false;
-        options.filename = Some(filename);
+        let canonical = std::fs::canonicalize(path)
+            .map_err(|err| format!("failed to resolve {}: {err}", path.display()))?;
+        let source = std::fs::read_to_string(&canonical)
+            .map_err(|err| format!("failed to read {}: {err}", canonical.display()))?;
+        let module_name = canonical.to_string_lossy().into_owned();
 
-        self.set_deadline();
-        let result =
-            self.context.with(
-                |ctx| match ctx.eval_with_options::<Value, _>(source, options) {
-                    Ok(_) => Ok(()),
-                    Err(err) => Err(format_caught(&ctx, CaughtError::from_error(&ctx, err))),
-                },
-            );
+        self.set_deadline_for(MODULE_EVAL_TIMEOUT_MS);
+        let result = self.context.with(|ctx| {
+            module::evaluate_module(&ctx, &module_name, source)
+                .map_err(|err| format_caught(&ctx, err))
+        });
         self.clear_deadline();
         result
     }
@@ -201,6 +210,10 @@ impl JsEngine {
             })();
             result.ok().flatten()
         })
+    }
+
+    pub fn build_language_loader(&self) -> Result<helix_core::syntax::Loader, String> {
+        languages::build_loader(&self.state.borrow())
     }
 
     pub fn keymap_description(&self, binding: &str) -> Option<String> {

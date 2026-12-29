@@ -1,6 +1,13 @@
 // Example Utter V0 configuration.
 // Copy to ~/.config/utter/init.js (or pass with `-c`).
 
+// Language definitions are normal ES modules with export default / named exports.
+// Local imports work relative to init.js; remote modules can be imported by URL:
+//   import rust from "https://raw.githubusercontent.com/<owner>/<repo>/<ref>/languages/rust.js";
+//   utter.languages.define("rust", rust);
+import foo from "./languages/foo.js";
+utter.languages.define("foo", foo);
+
 // Only `base_transparent` is built in. Define other themes from JS.
 utter.themes.define("example-dark", {
   inherits: "base_transparent",

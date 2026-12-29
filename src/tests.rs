@@ -20,10 +20,14 @@ fn build_app(script: &str) -> anyhow::Result<(Application, Rc<JsHost>)> {
 
     let patch = host.engine().config_patch();
     let config = crate::js::config::build_config(&patch).map_err(anyhow::Error::msg)?;
+    let lang_loader = host
+        .engine()
+        .build_language_loader()
+        .map_err(anyhow::Error::msg)?;
     let app = Application::new(
         Args::default(),
         config,
-        helix_core::config::default_lang_loader(),
+        lang_loader,
         WorkspaceTrust::fully_trusted(),
     )?;
     Ok((app, host))
@@ -190,6 +194,62 @@ async fn js_defined_theme_is_applied_at_startup() -> anyhow::Result<()> {
     "#;
     let (mut app, _host) = build_app(script)?;
     assert_eq!(app.editor.theme.name(), "integration-theme");
+    quit(&mut app).await;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn js_defined_language_detects_file() -> anyhow::Result<()> {
+    let script = r#"
+        utter.languages.define('foo', {
+          scope: 'source.foo',
+          fileTypes: ['foo'],
+          commentTokens: ['#'],
+        });
+    "#;
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("sample.foo");
+    std::fs::write(&path, "hello\n")?;
+
+    let (mut app, _host) = build_app(script)?;
+    app.editor
+        .open(&path, helix_view::editor::Action::Replace)?;
+    let (_, doc) = helix_view::current_ref!(app.editor);
+    let language = doc
+        .language
+        .as_ref()
+        .expect("foo language should be detected");
+    assert_eq!(language.language_id, "foo");
+    assert_eq!(language.comment_tokens, Some(vec!["#".to_string()]));
+    quit(&mut app).await;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_builtin_languages_by_default() -> anyhow::Result<()> {
+    let (mut app, host) = build_app("")?;
+    assert_eq!(
+        host.engine()
+            .build_language_loader()
+            .unwrap()
+            .language_configs()
+            .len(),
+        0
+    );
+    assert!(
+        helix_core::config::default_lang_loader()
+            .language_configs()
+            .len()
+            == 0
+    );
+
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("sample.rs");
+    std::fs::write(&path, "fn main() {}\n")?;
+    app.editor
+        .open(&path, helix_view::editor::Action::Replace)?;
+    let (_, doc) = helix_view::current_ref!(app.editor);
+    assert!(doc.language.is_none());
     quit(&mut app).await;
     Ok(())
 }

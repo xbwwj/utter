@@ -415,55 +415,10 @@ impl Application {
     }
 
     fn refresh_config(&mut self) {
-        let mut refresh_config = || -> Result<(), Error> {
-            let default_config = Config::load_default()
-                .map_err(|err| anyhow::anyhow!("Failed to load config: {}", err))?;
-
-            // Apply any change to editor.workspace_trust before reading local language config.
-            self.editor
-                .workspace_trust
-                .set_config((&default_config.editor.workspace_trust).into());
-
-            // Update the syntax language loader before setting the theme. Setting the theme will
-            // call `Loader::set_scopes` which must be done before the documents are re-parsed for
-            // the sake of locals highlighting.
-            let lang_loader = helix_core::config::user_lang_loader(&self.editor.workspace_trust)?;
-            self.editor.syn_loader.store(Arc::new(lang_loader));
-            Self::load_configured_theme(
-                &mut self.editor,
-                &default_config,
-                &mut self.terminal,
-                self.theme_mode,
-            );
-
-            // Re-parse any open documents with the new language config.
-            let lang_loader = self.editor.syn_loader.load();
-            for document in self.editor.documents.values_mut() {
-                // Re-detect .editorconfig
-                document.detect_editor_config();
-                document.detect_language(&lang_loader);
-                let diagnostics = Editor::doc_diagnostics(
-                    &self.editor.language_servers,
-                    &self.editor.diagnostics,
-                    document,
-                );
-                document.replace_diagnostics(diagnostics, &[], None);
-            }
-
-            self.terminal.reconfigure((&default_config.editor).into())?;
-            // Store new config
-            self.config.store(Arc::new(default_config));
-            Ok(())
-        };
-
-        match refresh_config() {
-            Ok(_) => {
-                self.editor.set_status("Config refreshed");
-            }
-            Err(err) => {
-                self.editor.set_error(err.to_string());
-            }
-        }
+        // Utter configuration is JavaScript-based; there is no TOML config to
+        // reload. JS config reload will be implemented separately.
+        self.editor
+            .set_status("Config reload is not available; edit init.js and restart Utter");
     }
 
     /// Load the theme set in configuration

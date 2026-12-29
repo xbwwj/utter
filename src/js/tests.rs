@@ -295,3 +295,156 @@ fn config_file_is_evaluated() {
     let config = build_config(&engine.config_patch()).unwrap();
     assert_eq!(config.editor.scrolloff, 7);
 }
+
+#[test]
+fn eval_file_supports_local_esm_imports() {
+    let dir = tempfile::tempdir().unwrap();
+    let definitions = dir.path().join("defs");
+    std::fs::create_dir_all(&definitions).unwrap();
+    std::fs::write(
+        definitions.join("foo.js"),
+        r##"
+        export default {
+          scope: "source.foo",
+          fileTypes: ["foo"],
+          commentTokens: ["#"],
+        };
+        "##,
+    )
+    .unwrap();
+    let init = dir.path().join("init.js");
+    std::fs::write(
+        &init,
+        r#"
+        import foo from "./defs/foo.js";
+        utter.languages.define("foo", foo);
+        "#,
+    )
+    .unwrap();
+
+    let engine = JsEngine::new().unwrap();
+    engine.eval_file(&init).unwrap();
+    let loader = engine.build_language_loader().unwrap();
+    let lang = loader
+        .language_for_filename(std::path::Path::new("sample.foo"))
+        .expect("foo language should be loaded");
+    let config = loader.language(lang).config();
+    assert_eq!(config.language_id, "foo");
+    assert_eq!(config.comment_tokens, Some(vec!["#".to_string()]));
+}
+
+#[test]
+fn eval_file_supports_http_imports() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut buf = [0u8; 2048];
+        let _ = stream.read(&mut buf);
+        let body = r#"export default { scope: "source.remote", fileTypes: ["remote"], commentTokens: ["//"] };"#;
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/javascript\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            body.len(),
+            body
+        );
+        stream.write_all(response.as_bytes()).unwrap();
+    });
+
+    let dir = tempfile::tempdir().unwrap();
+    let init = dir.path().join("init.js");
+    std::fs::write(
+        &init,
+        format!(
+            r#"
+            import remote from "http://{addr}/remote.js";
+            utter.languages.define("remote", remote);
+            "#
+        ),
+    )
+    .unwrap();
+
+    let engine = JsEngine::new().unwrap();
+    engine.eval_file(&init).unwrap();
+    server.join().unwrap();
+
+    let loader = engine.build_language_loader().unwrap();
+    let lang = loader
+        .language_for_filename(std::path::Path::new("x.remote"))
+        .expect("remote language should be loaded");
+    assert_eq!(loader.language(lang).config().language_id, "remote");
+}
+
+#[test]
+fn language_api_builds_loader_with_servers() {
+    let engine = JsEngine::new().unwrap();
+    engine
+        .eval_inline(
+            r#"
+            utter.languageServers.define("rust-analyzer", {
+              command: "rust-analyzer",
+              requiredRootPatterns: ["Cargo.toml"],
+              config: { checkOnSave: true },
+            });
+            utter.languages.define("rust", {
+              scope: "source.rust",
+              fileTypes: ["rs"],
+              commentTokens: ["//"],
+              languageServers: ["rust-analyzer"],
+              indent: { tabWidth: 4, unit: "    " },
+            });
+            "#,
+        )
+        .unwrap();
+
+    let loader = engine.build_language_loader().unwrap();
+    let lang = loader
+        .language_for_filename(std::path::Path::new("main.rs"))
+        .expect("rust language should be loaded");
+    let config = loader.language(lang).config();
+    assert_eq!(config.language_id, "rust");
+    assert_eq!(config.comment_tokens, Some(vec!["//".to_string()]));
+    assert_eq!(config.language_servers[0].name, "rust-analyzer");
+
+    let server = loader
+        .language_server_configs()
+        .get("rust-analyzer")
+        .expect("server config missing");
+    assert_eq!(server.command, "rust-analyzer");
+    assert_eq!(
+        server.config.as_ref().unwrap()["checkOnSave"],
+        serde_json::json!(true)
+    );
+
+    let err = engine
+        .eval_inline("utter.languages.define('bad', { unknownField: true })")
+        .unwrap_err();
+    assert!(!err.is_empty());
+    assert!(
+        engine
+            .build_language_loader()
+            .unwrap()
+            .language_for_filename(std::path::Path::new("x.bad"))
+            .is_none()
+    );
+}
+
+#[test]
+fn no_builtin_languages_exist() {
+    let engine = JsEngine::new().unwrap();
+    let loader = engine.build_language_loader().unwrap();
+    assert_eq!(loader.language_configs().len(), 0);
+    assert!(
+        loader
+            .language_for_filename(std::path::Path::new("main.rs"))
+            .is_none()
+    );
+    assert_eq!(
+        helix_core::config::default_lang_loader()
+            .language_configs()
+            .len(),
+        0
+    );
+}

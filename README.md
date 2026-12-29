@@ -18,8 +18,10 @@ Dependencies:
 - `helix-term` is vendored under `vendor/helix-term` because Utter adds a small
   scripting seam to its private command dispatch/completion code.
 - `helix-view` is vendored under `vendor/helix-view` because Utter changes its
-  private theme loader/embedded theme handling. Unmodified Helix crates are
-  redirected to the vendored `helix-view` via Cargo `[patch]`.
+  private theme loader/embedded theme handling.
+- `helix-loader` is vendored under `vendor/helix-loader` to remove the embedded
+  `languages.toml` data and all TOML config file loading. Unmodified Helix crates
+  are redirected to the vendored crates via Cargo `[patch]`.
 
 The V0 build skips tree-sitter grammar compilation by default (see
 `.cargo/config.toml`). Runtime assets are loaded from the repository's
@@ -36,7 +38,29 @@ Without `-c`, Utter reads `$XDG_CONFIG_HOME/utter/init.js` (falling back to
 
 ## JS API (V0)
 
-The API follows browser-style lowerCamelCase naming and Neovim-like settings:
+`init.js` is evaluated as an ES module, so `import`/`export` work. Imports may
+reference local files or remote raw GitHub URLs:
+
+```js
+// languages/foo.js
+export default { scope: "source.foo", fileTypes: ["foo"], commentTokens: ["#"] };
+
+// init.js
+import foo from "./languages/foo.js";
+import rust from "https://raw.githubusercontent.com/<owner>/<repo>/<ref>/languages/rust.js";
+
+utter.languages.define("foo", foo);
+utter.languages.define("rust", rust);
+
+utter.languageServers.define("rust-analyzer", {
+  command: "rust-analyzer",
+  config: { checkOnSave: true },
+});
+```
+
+There are no built-in language definitions and no TOML config files
+(`config.toml`, `languages.toml`, etc. are not read). The API follows
+browser-style lowerCamelCase naming and Neovim-like settings:
 
 ```js
 utter.themes.define("my-theme", {
@@ -87,4 +111,14 @@ Command line:
 - `:name args` calls a command registered with `utter.commands.register`.
 - `:` completion includes JS commands and their `{ description }`.
 
-See `examples/init.js` and `../V0.md` for details.
+Languages:
+
+- `utter.languages.define(id, definition)` registers/merges a language.
+  Fields use camelCase and follow Helix language config fields
+  (`fileTypes`, `commentTokens`, `indent`, `languageServers`, `formatter`, ...).
+- `utter.languageServers.define(name, definition)` registers/merges an LSP server
+  definition; its `config` payload is preserved verbatim (no key conversion).
+- Both APIs are startup-only and validate definitions immediately.
+- No built-in languages are provided.
+
+See `examples/init.js`, `examples/languages/foo.js`, and `../V0.md` for details.

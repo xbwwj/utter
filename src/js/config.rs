@@ -248,7 +248,7 @@ fn normalize_kebab_case(value: &mut JsonValue) {
     }
 }
 
-fn camel_to_kebab(key: &str) -> String {
+pub(crate) fn camel_to_kebab(key: &str) -> String {
     if !key.chars().any(|c| c.is_ascii_uppercase()) {
         return key.to_string();
     }
@@ -299,4 +299,34 @@ fn kebab_to_camel_json(value: &JsonValue) -> JsonValue {
         }
         other => other.clone(),
     }
+}
+
+pub(crate) fn json_to_toml(value: &JsonValue) -> Result<toml::Value, String> {
+    Ok(match value {
+        JsonValue::Null => return Err("theme values cannot be null".to_string()),
+        JsonValue::Bool(value) => toml::Value::Boolean(*value),
+        JsonValue::Number(number) => {
+            if let Some(value) = number.as_i64() {
+                toml::Value::Integer(value)
+            } else if let Some(value) = number.as_f64() {
+                toml::Value::Float(value)
+            } else {
+                return Err(format!("unsupported number in theme: {number}"));
+            }
+        }
+        JsonValue::String(value) => toml::Value::String(value.clone()),
+        JsonValue::Array(values) => toml::Value::Array(
+            values
+                .iter()
+                .map(json_to_toml)
+                .collect::<Result<Vec<_>, String>>()?,
+        ),
+        JsonValue::Object(values) => {
+            let mut table = toml::map::Map::new();
+            for (key, value) in values {
+                table.insert(key.clone(), json_to_toml(value)?);
+            }
+            toml::Value::Table(table)
+        }
+    })
 }

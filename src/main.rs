@@ -98,6 +98,7 @@ async fn main() -> Result<()> {
     // custom `:cmd` names through the scripting host.
     helix_term::scripting::install_host(js_host.clone());
     let config_path = config::config_file(args.config_file.as_deref());
+    helix_loader::initialize_config_file(Some(config_path.clone()));
 
     let config = if config_path.exists() {
         match js_host.engine().eval_file(&config_path) {
@@ -129,12 +130,14 @@ async fn main() -> Result<()> {
     let workspace_trust =
         helix_loader::workspace_trust::WorkspaceTrust::new((&config.editor.workspace_trust).into());
 
-    let lang_loader =
-        helix_core::config::user_lang_loader(&workspace_trust).unwrap_or_else(|err| {
-            log::error!("Failed to load language config: {err}");
-            eprintln!("Failed to load language config: {err}");
+    let lang_loader = match js_host.engine().build_language_loader() {
+        Ok(loader) => loader,
+        Err(err) => {
+            log::error!("Invalid JS language config: {err}");
+            eprintln!("Invalid JS language config: {err}");
             helix_core::config::default_lang_loader()
-        });
+        }
+    };
 
     let mut app = Application::new(args, config, lang_loader, workspace_trust)
         .context("unable to start Utter")?;

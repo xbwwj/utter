@@ -148,6 +148,57 @@ globalThis.utter = (() => {
         },
     };
 
+    const languages = {
+        define(id, definition) {
+            if (typeof id !== 'string' || id.length === 0) {
+                throw new TypeError(
+                    'utter.languages.define expects a non-empty string id',
+                );
+            }
+            if (
+                definition === null ||
+                typeof definition !== 'object' ||
+                Array.isArray(definition)
+            ) {
+                throw new TypeError(
+                    'utter.languages.define expects a language definition object',
+                );
+            }
+            ensureConfigurable();
+            __utterDefineLanguage(
+                id,
+                stringifyValue(definition, `utter.languages.define(${id})`),
+            );
+        },
+    };
+
+    const languageServers = {
+        define(name, definition) {
+            if (typeof name !== 'string' || name.length === 0) {
+                throw new TypeError(
+                    'utter.languageServers.define expects a non-empty string name',
+                );
+            }
+            if (
+                definition === null ||
+                typeof definition !== 'object' ||
+                Array.isArray(definition)
+            ) {
+                throw new TypeError(
+                    'utter.languageServers.define expects a server definition object',
+                );
+            }
+            ensureConfigurable();
+            __utterDefineLanguageServer(
+                name,
+                stringifyValue(
+                    definition,
+                    `utter.languageServers.define(${name})`,
+                ),
+            );
+        },
+    };
+
     const editor = {
         setStatus(msg) {
             __utterSetStatus(String(msg));
@@ -170,6 +221,8 @@ globalThis.utter = (() => {
         options,
         keymaps,
         themes,
+        languages,
+        languageServers,
         commands: commandsApi,
         editor,
         // Internal helpers used by the Rust host.
