@@ -1,4 +1,6 @@
-// Markdown Tree-sitter language example (self-registering on import).
+// Markdown Tree-sitter language module (self-registering on import).
+// Import remotely:
+//   import "https://raw.githubusercontent.com/xbwwj/utter/main/modules/languages/markdown.js";
 
 const rev = "f969cd3ae3f9fbd4e43205431d0ae286014c05b5";
 

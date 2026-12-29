@@ -41,6 +41,11 @@ cargo run -- -c examples/init.js some-file.txt
 Without `-c`, Utter reads `$XDG_CONFIG_HOME/utter/init.js` (falling back to
 `~/.config/utter/init.js`). If the file is missing, defaults are used.
 
+Reusable modules (languages, themes, plugins) live in `modules/` at the repo
+root. `examples/init.js` is directly copyable and imports them from absolute raw
+GitHub URLs under `https://raw.githubusercontent.com/xbwwj/utter/main/modules/`.
+For local development, import the same files with relative paths instead.
+
 ## JS API (V0)
 
 `init.js` is evaluated as an ES module, so `import`/`export` work. Imports may
@@ -89,20 +94,15 @@ utter.grammars.define("foo", {
 ```
 
 ```js
-// languages/foo.js
+// examples/languages/foo.js
 export default { scope: "source.foo", fileTypes: ["foo"], commentTokens: ["#"] };
 
 // init.js
-import foo from "./languages/foo.js";
-import rust from "https://raw.githubusercontent.com/<owner>/<repo>/<ref>/languages/rust.js";
-
+import foo from "https://raw.githubusercontent.com/xbwwj/utter/main/examples/languages/foo.js";
 utter.languages.define("foo", foo);
-utter.languages.define("rust", rust);
 
-utter.languageServers.define("rust-analyzer", {
-  command: "rust-analyzer",
-  config: { checkOnSave: true },
-});
+// Reusable language modules self-register on import:
+import "https://raw.githubusercontent.com/xbwwj/utter/main/modules/languages/rust.js";
 ```
 
 There are no built-in language definitions and no TOML config files
@@ -184,10 +184,27 @@ Rendering / plugin API:
   for a configured language; `.captures()` returns `{ capture, node }` entries
   for the current document (including injected layers). Node objects expose
   `type`, `start`/`end` positions, `text` and `children`.
-- `examples/plugins/render-markdown.js` is a reference plugin implementing
+- `modules/plugins/render-markdown.js` is a reusable plugin implementing
   tables, todo checkboxes, code block backgrounds, links, and list/heading
   highlighting. It uses the `markdown_inline` grammar/language defined in
-  `examples/languages/markdown.js`; try it with `examples/render-markdown.md`.
+  `modules/languages/markdown.js`; try it with `examples/render-markdown.md`.
+
+Reusable modules live in `modules/`:
+
+- `modules/languages/{markdown,rust,javascript,typescript,c,python}.js`
+- `modules/plugins/render-markdown.js`
+- `modules/themes/everforest-dark.js`
+
+They are imported by absolute URL, for example:
+
+```js
+import "https://raw.githubusercontent.com/xbwwj/utter/main/modules/languages/rust.js";
+import "https://raw.githubusercontent.com/xbwwj/utter/main/modules/plugins/render-markdown.js";
+```
+
+`examples/` contains directly copyable configuration examples and custom module
+templates (`examples/init.js`, `examples/languages/foo.js`,
+`examples/queries/foo/highlights.scm`, `examples/render-markdown.md`).
 
 Command line:
 
@@ -211,19 +228,19 @@ Languages:
   (`highlights`, `injections`, `locals`, `indents`, `textobjects`, `tags`,
   `rainbows`); no built-in query files are loaded.
 
-### Example theme module
+### Theme modules
 
-`examples/themes/everforest-dark.js` provides the Everforest Dark Medium theme
+`modules/themes/everforest-dark.js` provides the Everforest Dark Medium theme
 as a self-registering JS module:
 
 ```js
-import "./themes/everforest-dark.js";
+import "https://raw.githubusercontent.com/xbwwj/utter/main/modules/themes/everforest-dark.js";
 utter.options.theme = "everforest-dark";
 ```
 
-### Example language modules
+### Language modules
 
-Ready-to-import examples live in `examples/languages/`:
+Reusable language modules live in `modules/languages/`:
 
 - `markdown.js`
 - `javascript.js`
@@ -237,12 +254,11 @@ Each module is self-registering on import (`utter.grammars.define`,
 Tree-sitter queries as text from pinned raw GitHub URLs:
 
 ```js
-import "./languages/rust.js";
-// or from a remote raw URL:
-import "https://raw.githubusercontent.com/<owner>/<repo>/<ref>/examples/languages/rust.js";
+import "https://raw.githubusercontent.com/xbwwj/utter/main/modules/languages/rust.js";
 ```
 
-`examples/languages/foo.js` remains the minimal export-default example used by
-`examples/init.js`.
+`examples/languages/foo.js` is a minimal export-default custom language template
+that can also be imported from its absolute URL and registered with
+`utter.languages.define("foo", foo)`.
 
-See `examples/init.js`, `examples/languages/`, and `../V0.md` for details.
+See `examples/init.js`, `modules/`, and `../V0.md` for details.

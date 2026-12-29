@@ -1,4 +1,6 @@
-// C Tree-sitter language example (self-registering on import).
+// C Tree-sitter language module (self-registering on import).
+// Import remotely:
+//   import "https://raw.githubusercontent.com/xbwwj/utter/main/modules/languages/c.js";
 
 const rev = "b780e47fc780ddc8da13afa35a3f4ed5c157823d";
 

@@ -1,4 +1,6 @@
-// JavaScript Tree-sitter language example (self-registering on import).
+// JavaScript Tree-sitter language module (self-registering on import).
+// Import remotely:
+//   import "https://raw.githubusercontent.com/xbwwj/utter/main/modules/languages/javascript.js";
 
 const rev = "58404d8cf191d69f2674a8fd507bd5776f46cb11";
 

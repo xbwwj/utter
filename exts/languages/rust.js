@@ -1,6 +1,6 @@
-// Rust Tree-sitter language example (self-registering on import).
-// Import locally: import "./languages/rust.js";
-// Or remotely: import "https://raw.githubusercontent.com/<owner>/<repo>/<ref>/examples/languages/rust.js";
+// Rust Tree-sitter language module (self-registering on import).
+// Import remotely:
+//   import "https://raw.githubusercontent.com/xbwwj/utter/main/modules/languages/rust.js";
 
 const rev = "77a3747266f4d621d0757825e6b11edcbf991ca5";
 

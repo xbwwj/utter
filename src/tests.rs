@@ -366,14 +366,25 @@ utter.events.on("render", function (ctx) {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "requires network access to fetch the markdown grammar and queries"]
 async fn markdown_plugin_renders() -> anyhow::Result<()> {
-    let examples = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let examples = root.join("examples");
+    let modules = root.join("modules");
     let host = Rc::new(JsHost::new().map_err(anyhow::Error::msg)?);
     helix_term::scripting::install_host(host.clone());
+    for module in [
+        "languages/markdown.js",
+        "languages/rust.js",
+        "themes/everforest-dark.js",
+        "plugins/render-markdown.js",
+    ] {
+        host.engine()
+            .eval_file(&modules.join(module))
+            .map_err(anyhow::Error::msg)?;
+    }
     host.engine()
-        .eval_file(&examples.join("init.js"))
-        .map_err(anyhow::Error::msg)?;
-    host.engine()
-        .eval_inline("utter.options.softWrap.enable = true")
+        .eval_inline(
+            "utter.options.theme = 'everforest-dark'; utter.options.softWrap.enable = true",
+        )
         .map_err(anyhow::Error::msg)?;
     let config = crate::js::config::build_config(&host.engine().config_patch())
         .map_err(anyhow::Error::msg)?;

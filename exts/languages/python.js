@@ -1,4 +1,6 @@
-// Python Tree-sitter language example (self-registering on import).
+// Python Tree-sitter language module (self-registering on import).
+// Import remotely:
+//   import "https://raw.githubusercontent.com/xbwwj/utter/main/modules/languages/python.js";
 
 const rev = "293fdc02038ee2bf0e2e206711b69c90ac0d413f";
 

@@ -1,47 +1,28 @@
-// Example Utter V0 configuration.
+// Example Utter configuration.
 // Copy to ~/.config/utter/init.js (or pass with `-c`).
-
-// Language definitions are normal ES modules with export default / named exports.
-// Local imports work relative to init.js; remote modules can be imported by URL:
-//   import rust from "https://raw.githubusercontent.com/<owner>/<repo>/<ref>/languages/rust.js";
-//   utter.languages.define("rust", rust);
-import foo from "./languages/foo.js";
-utter.languages.define("foo", foo);
-
-// Tree-sitter grammars are user-configured and compiled on startup into
-// ~/.cache/utter/grammars. Example:
 //
-// utter.grammars.define("foo", {
-//   source: {
-//     git: "https://github.com/tree-sitter/tree-sitter-foo",
-//     rev: "v0.0.1",
-//     // subpath: "subdir",
-//   },
-// });
-//
-// Local grammar source is also supported:
-// utter.grammars.define("foo", { source: { path: "./grammars/tree-sitter-foo" } });
+// Reusable language, theme and plugin exts live in `exts/` in the Utter
+// repository and are imported from absolute raw GitHub URLs, so this config can
+// be copied as-is.
 
-// Common self-registering language examples are in examples/languages/:
-//   markdown.js, javascript.js, typescript.js, rust.js, c.js, python.js
-// Markdown is enabled here so `foo.md` has highlighting. Other languages are
-// commented out to avoid fetching/building all grammars on first startup;
-// uncomment the ones you want:
-//
-import "./languages/markdown.js";
-import "./plugins/render-markdown.js";
-import "./languages/javascript.js";
-import "./languages/typescript.js";
-import "./languages/rust.js";
-import "./languages/c.js";
-import "./languages/python.js";
-//
-// From a remote repository, import the raw JS module directly:
-// import "https://raw.githubusercontent.com/<owner>/<repo>/<ref>/examples/languages/rust.js";
+// Markdown language (with markdown_inline for table cells and inline markup).
+import "https://raw.githubusercontent.com/xbwwj/utter/main/exts/languages/markdown.js";
+// Rust language, also used for ```rust fenced code blocks inside Markdown.
+import "https://raw.githubusercontent.com/xbwwj/utter/main/exts/languages/rust.js";
+// Markdown rendering: tables, todo checkboxes, code block backgrounds, links.
+import "https://raw.githubusercontent.com/xbwwj/utter/main/exts/plugins/render-markdown.js";
+// Reusable theme module.
+import "https://raw.githubusercontent.com/xbwwj/utter/main/exts/themes/everforest-dark.js";
 
-// Only `base_transparent` is built in. Other themes are defined from JS;
-// this module imports the Everforest Dark example theme.
-import "./themes/everforest-dark.js";
+// More reusable languages:
+import "https://raw.githubusercontent.com/xbwwj/utter/main/exts/languages/javascript.js";
+import "https://raw.githubusercontent.com/xbwwj/utter/main/exts/languages/typescript.js";
+import "https://raw.githubusercontent.com/xbwwj/utter/main/exts/languages/c.js";
+import "https://raw.githubusercontent.com/xbwwj/utter/main/exts/languages/python.js";
+//
+// Custom language example (define a language in your own module):
+// import foo from "https://raw.githubusercontent.com/xbwwj/utter/main/examples/languages/foo.js";
+// utter.languages.define("foo", foo);
 
 utter.options.theme = "everforest-dark";
 utter.options.lineNumber = "relative";

@@ -1,4 +1,6 @@
-// TypeScript Tree-sitter language example (self-registering on import).
+// TypeScript Tree-sitter language module (self-registering on import).
+// Import remotely:
+//   import "https://raw.githubusercontent.com/xbwwj/utter/main/modules/languages/typescript.js";
 
 const rev = "75b3874edb2dc714fb1fd77a32013d0f8699989f";
 

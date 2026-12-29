@@ -1,11 +1,10 @@
-// Everforest Dark Medium theme example.
+// Everforest Dark Medium theme module.
 // Converted from Helix's everforest_dark theme (CptPotato, basbebe; based on
 // sainnhe/everforest, MIT License).
 //
-// Import locally:
-//   import "./themes/everforest-dark.js";
+// Import remotely:
+//   import "https://raw.githubusercontent.com/xbwwj/utter/main/modules/themes/everforest-dark.js";
 //   utter.options.theme = "everforest-dark";
-// Or remotely from a raw GitHub URL.
 
 export const theme = {
   "type": "yellow",

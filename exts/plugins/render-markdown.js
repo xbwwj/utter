@@ -2,7 +2,7 @@
 // backgrounds, links, and list/heading highlighting.
 //
 // This is a self-registering JS plugin. Import it from init.js:
-//   import "./plugins/render-markdown.js";
+//   import "https://raw.githubusercontent.com/xbwwj/utter/main/modules/plugins/render-markdown.js";
 //
 // Rendering is viewport-friendly: the decoration set is recomputed only when
 // the document revision or window width changes. Hiding decorations on the
