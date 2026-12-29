@@ -74,8 +74,15 @@ impl LanguageData {
             log::info!("Skipping syntax config for '{name}' because the parser's shared library does not exist");
             return Ok(None);
         };
-        let highlight_query_text = read_query(name, "highlights.scm");
-        let injection_query_text = read_query(name, "injections.scm");
+        let (highlight_query_text, stripped_highlights) =
+            strip_offset_predicates(&read_query(name, "highlights.scm"));
+        let (injection_query_text, stripped_injections) =
+            strip_offset_predicates(&read_query(name, "injections.scm"));
+        if stripped_highlights || stripped_injections {
+            log::warn!(
+                "Ignoring unsupported `#offset!` predicate in syntax queries for '{name}'"
+            );
+        }
         let local_query_text = read_query(name, "locals.scm");
         let config = SyntaxConfig::new(
             grammar,
@@ -263,6 +270,100 @@ fn reconfigure_highlights(config: &SyntaxConfig, recognized_names: &[String]) {
         }
         best_index.map(|idx| Highlight::new(idx as u32))
     });
+}
+
+/// Remove `(#offset! ...)` predicates that tree-house does not support.
+/// Upstream Tree-sitter queries (for example tree-sitter-javascript's
+/// injections.scm) may contain them, and one unsupported predicate currently
+/// makes the whole syntax configuration fail to compile.
+fn strip_offset_predicates(source: &str) -> (String, bool) {
+    let bytes = source.as_bytes();
+    let mut output = String::with_capacity(source.len());
+    let mut i = 0;
+    let mut stripped = false;
+
+    while i < bytes.len() {
+        match bytes[i] {
+            b';' => {
+                let start = i;
+                while i < bytes.len() && bytes[i] != b'\n' {
+                    i += 1;
+                }
+                output.push_str(&source[start..i]);
+            }
+            b'"' => {
+                let start = i;
+                i += 1;
+                while i < bytes.len() {
+                    if bytes[i] == b'\\' {
+                        i = (i + 2).min(bytes.len());
+                    } else if bytes[i] == b'"' {
+                        i += 1;
+                        break;
+                    } else {
+                        i += 1;
+                    }
+                }
+                output.push_str(&source[start..i]);
+            }
+            b'(' => {
+                let mut j = i + 1;
+                while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                if source[j..].starts_with("#offset!") {
+                    let mut depth = 0usize;
+                    let mut k = i;
+                    while k < bytes.len() {
+                        match bytes[k] {
+                            b';' => {
+                                while k < bytes.len() && bytes[k] != b'\n' {
+                                    k += 1;
+                                }
+                            }
+                            b'"' => {
+                                k += 1;
+                                while k < bytes.len() {
+                                    if bytes[k] == b'\\' {
+                                        k = (k + 2).min(bytes.len());
+                                    } else if bytes[k] == b'"' {
+                                        k += 1;
+                                        break;
+                                    } else {
+                                        k += 1;
+                                    }
+                                }
+                            }
+                            b'(' => {
+                                depth += 1;
+                                k += 1;
+                            }
+                            b')' => {
+                                depth -= 1;
+                                k += 1;
+                                if depth == 0 {
+                                    break;
+                                }
+                            }
+                            _ => k += 1,
+                        }
+                    }
+                    i = k;
+                    stripped = true;
+                } else {
+                    output.push('(');
+                    i += 1;
+                }
+            }
+            _ => {
+                let ch = source[i..].chars().next().expect("valid char boundary");
+                output.push(ch);
+                i += ch.len_utf8();
+            }
+        }
+    }
+
+    (output, stripped)
 }
 
 pub fn read_query(lang: &str, query_filename: &str) -> String {
