@@ -1,0 +1,154 @@
+use std::rc::Rc;
+
+use helix_core::diagnostic::Severity;
+use helix_loader::workspace_trust::WorkspaceTrust;
+use helix_term::application::Application;
+use helix_term::args::Args;
+use tokio_stream::wrappers::UnboundedReceiverStream;
+
+use crate::js::JsHost;
+
+fn build_app(script: &str) -> anyhow::Result<(Application, Rc<JsHost>)> {
+    let host = Rc::new(JsHost::new().map_err(anyhow::Error::msg)?);
+    helix_term::scripting::install_host(host.clone());
+
+    if !script.is_empty() {
+        host.engine()
+            .eval_inline(script)
+            .map_err(anyhow::Error::msg)?;
+    }
+
+    let patch = host.engine().config_patch();
+    let config = crate::js::config::build_config(&patch).map_err(anyhow::Error::msg)?;
+    let app = Application::new(
+        Args::default(),
+        config,
+        helix_core::config::default_lang_loader(),
+        WorkspaceTrust::fully_trusted(),
+    )?;
+    Ok((app, host))
+}
+
+async fn send_keys(app: &mut Application, keys: &str) -> anyhow::Result<()> {
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let mut stream = UnboundedReceiverStream::new(rx);
+    for key in helix_view::input::parse_macro(keys)? {
+        let key = termina::event::KeyEvent::from(key);
+        tx.send(Ok(termina::event::Event::Key(key)))?;
+    }
+    let _ = app.event_loop_until_idle(&mut stream).await;
+    Ok(())
+}
+
+async fn quit(app: &mut Application) {
+    let _ = send_keys(app, ":q!<ret>").await;
+    let errs = app.close().await;
+    assert!(errs.is_empty(), "errors while closing app: {errs:?}");
+}
+
+fn status_text(app: &Application) -> Option<String> {
+    app.editor
+        .status_msg
+        .as_ref()
+        .map(|(msg, _)| msg.to_string())
+}
+
+fn status_severity(app: &Application) -> Option<Severity> {
+    app.editor
+        .status_msg
+        .as_ref()
+        .map(|(_, severity)| *severity)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn inline_js_command_updates_status() -> anyhow::Result<()> {
+    let (mut app, _host) = build_app("")?;
+    send_keys(&mut app, ":js 1+2<ret>").await?;
+    assert_eq!(status_text(&app).as_deref(), Some("3"));
+    assert_eq!(status_severity(&app), Some(Severity::Info));
+    quit(&mut app).await;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn inline_js_error_is_reported() -> anyhow::Result<()> {
+    let (mut app, _host) = build_app("")?;
+    send_keys(&mut app, r#":js throw new Error("BOOM")<ret>"#).await?;
+    assert_eq!(status_text(&app).as_deref(), Some("BOOM"));
+    assert_eq!(status_severity(&app), Some(Severity::Error));
+    quit(&mut app).await;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn js_command_runs_from_keymap() -> anyhow::Result<()> {
+    let script = r#"
+        utter.configure({ keys: { normal: { x: ':hello 123' } } });
+        utter.command('hello', (args) => 'MARKER_' + args, { doc: 'Say hello' });
+    "#;
+    let (mut app, _host) = build_app(script)?;
+    send_keys(&mut app, "x").await?;
+    assert_eq!(status_text(&app).as_deref(), Some("MARKER_123"));
+    quit(&mut app).await;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn js_command_runs_from_command_line() -> anyhow::Result<()> {
+    let script = r#"
+        utter.command('hello', (args) => 'TYPED_' + args, { doc: 'Say hello' });
+    "#;
+    let (mut app, _host) = build_app(script)?;
+    send_keys(&mut app, ":hello 456<ret>").await?;
+    assert_eq!(status_text(&app).as_deref(), Some("TYPED_456"));
+    quit(&mut app).await;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn editor_api_reads_current_document() -> anyhow::Result<()> {
+    let mut file = tempfile::NamedTempFile::new()?;
+    std::io::Write::write_all(&mut file, b"file content\n")?;
+    let path = file.path().to_path_buf();
+
+    let (mut app, _host) = build_app("")?;
+    app.editor
+        .open(&path, helix_view::editor::Action::Replace)?;
+
+    send_keys(&mut app, ":js utter.editor.text()<ret>").await?;
+    let text = status_text(&app).unwrap_or_default();
+    assert!(text.contains("file content"), "unexpected text: {text:?}");
+
+    send_keys(&mut app, ":js utter.editor.currentPath()<ret>").await?;
+    let current = status_text(&app).unwrap_or_default();
+    assert!(
+        current.ends_with(path.file_name().unwrap().to_str().unwrap()),
+        "unexpected path: {current:?}"
+    );
+
+    quit(&mut app).await;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn config_errors_still_build_default_config() -> anyhow::Result<()> {
+    let host = Rc::new(JsHost::new().map_err(anyhow::Error::msg)?);
+    helix_term::scripting::install_host(host.clone());
+
+    let path = tempfile::NamedTempFile::new()?;
+    std::fs::write(path.path(), "utter.configure({ this is not js\n")?;
+    let err = host
+        .engine()
+        .eval_file(path.path())
+        .expect_err("invalid JS should fail");
+    assert!(!err.is_empty());
+
+    // A failed eval still leaves a usable default config.
+    let config = crate::js::config::build_config(&host.engine().config_patch())
+        .map_err(anyhow::Error::msg)?;
+    assert_eq!(
+        config.editor.scrolloff,
+        helix_view::editor::Config::default().scrolloff
+    );
+    Ok(())
+}

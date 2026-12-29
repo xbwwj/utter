@@ -1,0 +1,6 @@
+# V0 does not bundle tree-sitter grammars yet. Without this, helix-term's
+# build script fetches and compiles all grammars on first build.
+# Remove this override (or unset HELIX_DISABLE_AUTO_GRAMMAR_BUILD) to enable
+# grammar building.
+[env]
+HELIX_DISABLE_AUTO_GRAMMAR_BUILD = "1"

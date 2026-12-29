@@ -1,0 +1,23 @@
+[package]
+name = "utter"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+helix-core = { git = "https://github.com/helix-editor/helix", rev = "ffcec2edeb996a0169ca50e5d3e707cf1a1fb4b4" }
+helix-event = { git = "https://github.com/helix-editor/helix", rev = "ffcec2edeb996a0169ca50e5d3e707cf1a1fb4b4" }
+helix-loader = { git = "https://github.com/helix-editor/helix", rev = "ffcec2edeb996a0169ca50e5d3e707cf1a1fb4b4" }
+helix-term = { path = "vendor/helix-term", default-features = false, features = ["git"] }
+helix-view = { git = "https://github.com/helix-editor/helix", rev = "ffcec2edeb996a0169ca50e5d3e707cf1a1fb4b4" }
+
+anyhow = "1"
+log = "0.4"
+rquickjs = "0.15"
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }
+
+[dev-dependencies]
+helix-term = { path = "vendor/helix-term", default-features = false, features = ["git", "integration"] }
+tempfile = "3"
+termina = "0.3"
+tokio-stream = "0.1"

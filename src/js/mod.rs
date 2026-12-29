@@ -1,0 +1,282 @@
+pub(crate) mod api;
+pub mod config;
+pub(crate) mod host;
+#[cfg(test)]
+mod tests;
+
+pub use host::JsHost;
+
+use std::cell::RefCell;
+use std::path::Path;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use rquickjs::context::EvalOptions;
+use rquickjs::{CaughtError, Context, Ctx, Function, Object, Runtime, Value};
+use serde_json::Value as JsonValue;
+
+const EVAL_TIMEOUT_MS: u64 = 5_000;
+
+#[derive(Default)]
+pub(crate) struct ConfigState {
+    pub(crate) patch: JsonValue,
+}
+
+pub struct JsEngine {
+    // Keep the runtime alive alongside the context.
+    _runtime: Runtime,
+    context: Context,
+    state: Rc<RefCell<ConfigState>>,
+    deadline_ms: Arc<AtomicU64>,
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+
+impl JsEngine {
+    pub fn new() -> Result<Self, String> {
+        let runtime =
+            Runtime::new().map_err(|err| format!("failed to create JS runtime: {err}"))?;
+        let deadline_ms = Arc::new(AtomicU64::new(0));
+
+        let handler_deadline = deadline_ms.clone();
+        runtime.set_interrupt_handler(Some(Box::new(move || {
+            let deadline = handler_deadline.load(Ordering::Relaxed);
+            deadline != 0 && now_ms() >= deadline
+        })));
+
+        let context =
+            Context::full(&runtime).map_err(|err| format!("failed to create JS context: {err}"))?;
+        let state = Rc::new(RefCell::new(ConfigState {
+            patch: JsonValue::Object(Default::default()),
+        }));
+
+        context.with(|ctx| -> Result<(), String> {
+            api::register(&ctx, state.clone())
+                .map_err(|err| format!("failed to register JS API: {err}"))?;
+            let mut options = EvalOptions::default();
+            options.global = true;
+            options.strict = false;
+            match ctx.eval_with_options::<Value, _>(api::BOOTSTRAP, options) {
+                Ok(_) => Ok(()),
+                Err(err) => Err(format_caught(&ctx, CaughtError::from_error(&ctx, err))),
+            }
+        })?;
+
+        Ok(Self {
+            _runtime: runtime,
+            context,
+            state,
+            deadline_ms,
+        })
+    }
+
+    fn set_deadline(&self) {
+        self.deadline_ms
+            .store(now_ms().saturating_add(EVAL_TIMEOUT_MS), Ordering::Relaxed);
+    }
+
+    fn clear_deadline(&self) {
+        self.deadline_ms.store(0, Ordering::Relaxed);
+    }
+
+    /// Evaluate an init script, ignoring its return value.
+    pub fn eval_file(&self, path: &Path) -> Result<(), String> {
+        let source = std::fs::read_to_string(path)
+            .map_err(|err| format!("failed to read {}: {err}", path.display()))?;
+        let filename = path.display().to_string();
+        let mut options = EvalOptions::default();
+        options.global = true;
+        options.strict = false;
+        options.filename = Some(filename);
+
+        self.set_deadline();
+        let result =
+            self.context.with(
+                |ctx| match ctx.eval_with_options::<Value, _>(source, options) {
+                    Ok(_) => Ok(()),
+                    Err(err) => Err(format_caught(&ctx, CaughtError::from_error(&ctx, err))),
+                },
+            );
+        self.clear_deadline();
+        result
+    }
+
+    /// Evaluate inline JS and format its return value for the status line.
+    pub fn eval_inline(&self, source: &str) -> Result<Option<String>, String> {
+        self.set_deadline();
+        let result = self.context.with(|ctx| {
+            let mut options = EvalOptions::default();
+            options.global = true;
+            options.strict = false;
+            options.filename = Some("<command-line>".to_string());
+            match ctx.eval_with_options::<Value, _>(source, options) {
+                Ok(value) => format_value(&ctx, value),
+                Err(err) => Err(format_caught(&ctx, CaughtError::from_error(&ctx, err))),
+            }
+        });
+        self.clear_deadline();
+        result
+    }
+
+    pub fn config_patch(&self) -> JsonValue {
+        self.state.borrow().patch.clone()
+    }
+
+    fn utter_object<'js>(ctx: &Ctx<'js>) -> Result<Object<'js>, String> {
+        ctx.globals()
+            .get::<_, Object>("utter")
+            .map_err(|err| format_caught(ctx, CaughtError::from_error(ctx, err)))
+    }
+
+    pub fn has_command(&self, name: &str) -> bool {
+        if name == "js" {
+            return true;
+        }
+        let name = name.to_string();
+        self.context.with(|ctx| {
+            let result: Result<bool, String> = (|| {
+                let utter = Self::utter_object(&ctx)?;
+                let func: Function = utter
+                    .get("__hasCommand")
+                    .map_err(|err| format_caught(&ctx, CaughtError::from_error(&ctx, err)))?;
+                func.call::<_, bool>((name,))
+                    .map_err(|err| format_caught(&ctx, CaughtError::from_error(&ctx, err)))
+            })();
+            result.unwrap_or(false)
+        })
+    }
+
+    pub fn commands(&self) -> Vec<(String, String)> {
+        let mut commands = vec![("js".to_string(), "Evaluate JavaScript".to_string())];
+        let user_commands = self.context.with(|ctx| {
+            let result: Result<Vec<(String, String)>, String> = (|| {
+                let utter = Self::utter_object(&ctx)?;
+                let func: Function = utter
+                    .get("__commandListJson")
+                    .map_err(|err| format_caught(&ctx, CaughtError::from_error(&ctx, err)))?;
+                let json: String = func
+                    .call(())
+                    .map_err(|err| format_caught(&ctx, CaughtError::from_error(&ctx, err)))?;
+                serde_json::from_str(&json)
+                    .map_err(|err| format!("invalid command list from JS: {err}"))
+            })();
+            result.unwrap_or_default()
+        });
+        commands.extend(user_commands);
+        commands
+    }
+
+    pub fn command_doc(&self, name: &str) -> Option<String> {
+        if name == "js" {
+            return Some("Evaluate JavaScript".to_string());
+        }
+        let name = name.to_string();
+        self.context.with(|ctx| {
+            let result: Result<Option<String>, String> = (|| {
+                let utter = Self::utter_object(&ctx)?;
+                let func: Function = utter
+                    .get("__commandDoc")
+                    .map_err(|err| format_caught(&ctx, CaughtError::from_error(&ctx, err)))?;
+                func.call::<_, Option<String>>((name,))
+                    .map_err(|err| format_caught(&ctx, CaughtError::from_error(&ctx, err)))
+            })();
+            result.ok().flatten()
+        })
+    }
+
+    /// Call a user-defined JS command `fn(args)` and format its return value.
+    pub fn call_command(&self, name: &str, args: &str) -> Result<Option<String>, String> {
+        let name = name.to_string();
+        let args = args.to_string();
+        self.set_deadline();
+        let result = self.context.with(|ctx| {
+            let utter = Self::utter_object(&ctx)?;
+            let func: Function = utter
+                .get("__callCommand")
+                .map_err(|err| format_caught(&ctx, CaughtError::from_error(&ctx, err)))?;
+            let value: Value = func
+                .call((name, args))
+                .map_err(|err| format_caught(&ctx, CaughtError::from_error(&ctx, err)))?;
+            format_value(&ctx, value)
+        });
+        self.clear_deadline();
+        result
+    }
+}
+
+pub(crate) fn merge_json(dst: &mut JsonValue, src: JsonValue) {
+    match (dst, src) {
+        (JsonValue::Object(dst_map), JsonValue::Object(src_map)) => {
+            for (key, value) in src_map {
+                match dst_map.get_mut(&key) {
+                    Some(slot) => merge_json(slot, value),
+                    None => {
+                        dst_map.insert(key, value);
+                    }
+                }
+            }
+        }
+        (dst, src) => *dst = src,
+    }
+}
+
+fn format_value<'js>(ctx: &Ctx<'js>, value: Value<'js>) -> Result<Option<String>, String> {
+    if value.is_undefined() {
+        return Ok(None);
+    }
+    if value.is_null() {
+        return Ok(Some("null".to_string()));
+    }
+    if let Some(string) = value.as_string() {
+        return string
+            .to_string()
+            .map(Some)
+            .map_err(|err| format!("failed to read JS string: {err}"));
+    }
+    if value.is_object() {
+        match ctx.json_stringify(value.clone()) {
+            Ok(Some(json)) => {
+                return json
+                    .to_string()
+                    .map(Some)
+                    .map_err(|err| format!("failed to stringify JS value: {err}"));
+            }
+            Ok(None) => {}
+            Err(_) => {}
+        }
+    }
+    let globals = ctx.globals();
+    let to_string: Function = globals
+        .get("String")
+        .map_err(|err| format!("failed to get String constructor: {err}"))?;
+    let string: String = to_string
+        .call((value,))
+        .map_err(|err| format_caught(ctx, CaughtError::from_error(ctx, err)))?;
+    Ok(Some(string))
+}
+
+fn format_caught<'js>(ctx: &Ctx<'js>, error: CaughtError<'js>) -> String {
+    match error {
+        CaughtError::Exception(exception) => {
+            let message = exception
+                .message()
+                .unwrap_or_else(|| "JavaScript exception".to_string());
+            match exception.stack() {
+                Some(stack) if !stack.trim().is_empty() => format!("{message}\n{stack}"),
+                _ => message,
+            }
+        }
+        CaughtError::Value(value) => format_value(ctx, value)
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| "JavaScript exception".to_string()),
+        CaughtError::Error(err) => err.to_string(),
+    }
+}

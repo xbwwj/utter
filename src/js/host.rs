@@ -1,0 +1,80 @@
+use std::rc::Rc;
+
+use helix_term::scripting::ScriptHost;
+use helix_term::ui::PromptEvent;
+use helix_view::Editor;
+
+use super::JsEngine;
+use super::api::EditorGuard;
+
+pub struct JsHost {
+    engine: Rc<JsEngine>,
+}
+
+impl JsHost {
+    pub fn new() -> Result<Self, String> {
+        Ok(Self {
+            engine: Rc::new(JsEngine::new()?),
+        })
+    }
+
+    pub fn engine(&self) -> &JsEngine {
+        &self.engine
+    }
+}
+
+fn first_line(message: &str) -> &str {
+    message.lines().next().unwrap_or(message)
+}
+
+impl ScriptHost for JsHost {
+    fn has_command(&self, name: &str) -> bool {
+        self.engine.has_command(name)
+    }
+
+    fn call_command(
+        &self,
+        editor: &mut Editor,
+        name: &str,
+        args: &str,
+        event: PromptEvent,
+    ) -> bool {
+        if !self.engine.has_command(name) {
+            return false;
+        }
+        if event != PromptEvent::Validate {
+            return true;
+        }
+
+        let outcome = {
+            let _guard = EditorGuard::enter(editor);
+            if name == "js" {
+                self.engine.eval_inline(args)
+            } else {
+                self.engine.call_command(name, args)
+            }
+        };
+
+        match outcome {
+            Ok(Some(output)) => {
+                editor.set_status(output);
+                helix_event::request_redraw();
+            }
+            Ok(None) => {}
+            Err(err) => {
+                log::error!(":{name} failed: {err}");
+                editor.set_error(first_line(&err).to_string());
+                helix_event::request_redraw();
+            }
+        }
+        true
+    }
+
+    fn commands(&self) -> Vec<(String, String)> {
+        self.engine.commands()
+    }
+
+    fn command_doc(&self, name: &str) -> Option<String> {
+        self.engine.command_doc(name)
+    }
+}
