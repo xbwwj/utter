@@ -136,6 +136,7 @@ impl UtterModuleLoader {
             }
         }
 
+        eprintln!("[utter] fetching {url}");
         let mut response = self
             .agent
             .get(url)
@@ -145,6 +146,7 @@ impl UtterModuleLoader {
             .body_mut()
             .read_to_string()
             .map_err(|err| format!("failed to read {url}: {err}"))?;
+        eprintln!("[utter] fetched {url} ({} bytes)", source.len());
 
         if let Err(err) = write_disk_cache(&parsed, &source) {
             log::warn!("failed to cache module {url}: {err}");

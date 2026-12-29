@@ -97,7 +97,12 @@ pub(crate) fn build_grammars(state: &ConfigState) -> Result<(), String> {
     names.sort();
 
     let mut errors = Vec::new();
-    for name in names {
+    let total = names.len();
+    if total > 0 {
+        eprintln!("[utter] building {total} configured grammar(s)");
+    }
+    for (index, name) in names.into_iter().enumerate() {
+        eprintln!("[utter] grammar '{name}' ({}/{total})", index + 1);
         let definition = &state.grammars[&name];
         let source_value = definition
             .get("source")

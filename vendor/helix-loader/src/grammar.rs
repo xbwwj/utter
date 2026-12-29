@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
@@ -797,6 +797,10 @@ pub fn ensure_grammar_built(grammar_id: &str, source: &GrammarSource) -> Result<
     let is_local = matches!(source, GrammarSource::Local { .. });
     if let Some(meta) = &existing_meta {
         if meta.source_hash == source_hash && library_path.exists() && !is_local {
+            eprintln!(
+                "[utter] grammar '{grammar_id}': cached ({})",
+                library_path.display()
+            );
             return Ok(library_path);
         }
         if meta.source_hash != source_hash {
@@ -804,12 +808,29 @@ pub fn ensure_grammar_built(grammar_id: &str, source: &GrammarSource) -> Result<
         }
     }
 
+    let started = Instant::now();
+    let source_kind = match source {
+        GrammarSource::Git { remote, revision, .. } => {
+            format!("git {remote} @ {revision}")
+        }
+        GrammarSource::Local { path } => format!("local source {path}"),
+    };
+    eprintln!(
+        "[utter] grammar '{grammar_id}': fetching/checking source ({source_kind})"
+    );
+
     let config = GrammarConfiguration {
         grammar_id: grammar_id.to_string(),
         source: source.clone(),
     };
     fetch_grammar(config.clone())?;
+    eprintln!("[utter] grammar '{grammar_id}': compiling parser");
     build_grammar(config, None)?;
+    eprintln!(
+        "[utter] grammar '{grammar_id}': built in {:.1}s -> {}",
+        started.elapsed().as_secs_f64(),
+        library_path.display()
+    );
 
     let meta = GrammarMeta {
         source_hash,

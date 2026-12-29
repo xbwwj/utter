@@ -29,11 +29,11 @@ utter.languages.define("foo", foo);
 // uncomment the ones you want:
 //
 import "./languages/markdown.js";
-import "./languages/javascript.js";
-import "./languages/typescript.js";
-import "./languages/rust.js";
-import "./languages/c.js";
-import "./languages/python.js";
+// import "./languages/javascript.js";
+// import "./languages/typescript.js";
+// import "./languages/rust.js";
+// import "./languages/c.js";
+// import "./languages/python.js";
 //
 // From a remote repository, import the raw JS module directly:
 // import "https://raw.githubusercontent.com/<owner>/<repo>/<ref>/examples/languages/rust.js";

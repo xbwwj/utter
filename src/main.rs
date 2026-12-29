@@ -100,9 +100,19 @@ async fn main() -> Result<()> {
     let config_path = config::config_file(args.config_file.as_deref());
     helix_loader::initialize_config_file(Some(config_path.clone()));
 
+    if config_path.exists() {
+        eprintln!("[utter] loading JS config: {}", config_path.display());
+    } else {
+        eprintln!(
+            "[utter] no JS config found at {}, using defaults",
+            config_path.display()
+        );
+    }
+
     let config = if config_path.exists() {
         match js_host.engine().eval_file(&config_path) {
             Ok(()) => {
+                eprintln!("[utter] JS config loaded: {}", config_path.display());
                 let patch = js_host.engine().config_patch();
                 match js::config::build_config(&patch) {
                     Ok(config) => config,
@@ -141,9 +151,10 @@ async fn main() -> Result<()> {
 
     if let Err(err) = js_host.engine().build_grammars() {
         log::error!("Failed to build configured grammars: {err}");
-        eprintln!("Failed to build configured grammars: {err}");
+        eprintln!("[utter] failed to build configured grammars: {err}");
     }
 
+    eprintln!("[utter] starting editor");
     let mut app = Application::new(args, config, lang_loader, workspace_trust)
         .context("unable to start Utter")?;
     let mut events = app.event_stream();
