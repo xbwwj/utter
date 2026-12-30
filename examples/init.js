@@ -30,6 +30,8 @@ import "gh:xbwwj/utter@main/exts/languages/java.js";
 import "gh:xbwwj/utter@main/exts/languages/kotlin.js";
 import "gh:xbwwj/utter@main/exts/languages/c-sharp.js";
 import "gh:xbwwj/utter@main/exts/languages/lua.js";
+import "gh:xbwwj/utter@main/exts/languages/haskell.js";
+import "gh:xbwwj/utter@main/exts/languages/r.js";
 //
 // Custom language example (define a language in your own module):
 // import foo from "gh:xbwwj/utter@main/examples/languages/foo.js";
