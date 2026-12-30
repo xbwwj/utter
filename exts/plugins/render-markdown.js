@@ -45,7 +45,8 @@ const config = {
     },
     code: {
         enabled: true,
-        background: { bg: "gray" },
+        // Set to a style to paint a background behind code block rows.
+        background: null,
         borderStyle: { fg: "gray" },
         labelStyle: { fg: "gray" },
         showLanguage: true,

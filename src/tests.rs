@@ -412,6 +412,21 @@ async fn markdown_plugin_renders() -> anyhow::Result<()> {
     assert!(screen.contains("󰄱 unchecked todo"), "screen:\n{screen}");
     assert!(screen.contains("󰱒 checked todo"), "screen:\n{screen}");
     assert!(screen.contains("─ rust ─"), "screen:\n{screen}");
+    let (code_row, code_col) = screen
+        .lines()
+        .enumerate()
+        .find_map(|(row, line)| {
+            line.find("fn main()").map(|idx| {
+                let col = line[..idx].chars().count();
+                (row as u16, col as u16)
+            })
+        })
+        .expect("rendered markdown should contain the Rust code block");
+    assert_eq!(
+        app.screen_cell_bg(code_row, code_col),
+        helix_view::graphics::Color::Rgb(45, 53, 59),
+        "code block should keep the normal editor background:\n{screen}"
+    );
     assert!(screen.contains("󰌹 [link](https://example.com)"), "screen:\n{screen}");
     assert!(screen.contains("󰌹 https://example.org."), "screen:\n{screen}");
     assert!(screen.contains("▋ quoted line"), "screen:\n{screen}");
