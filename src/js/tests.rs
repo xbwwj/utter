@@ -211,8 +211,8 @@ fn themes_are_defined_from_js() {
     assert!(theme.try_get_exact("string").is_some());
 
     let names = helix_view::theme::theme_names();
-    assert!(names.contains(&"base_transparent".to_string()));
-    assert!(names.contains(&"test-js-theme".to_string()));
+    assert!(names.iter().any(|name| name == "base_transparent"));
+    assert!(names.iter().any(|name| name == "test-js-theme"));
 
     assert_eq!(loader.default().name(), "base_transparent");
     assert_eq!(loader.default_theme(true).name(), "base_transparent");
@@ -231,7 +231,9 @@ fn invalid_themes_throw_and_do_not_register() {
         .unwrap_err();
     assert!(!err.is_empty());
     assert!(
-        !helix_view::theme::theme_names().contains(&"bad-theme".to_string()),
+        !helix_view::theme::theme_names()
+            .iter()
+            .any(|name| name == "bad-theme"),
         "invalid theme should not be registered"
     );
 

@@ -170,10 +170,10 @@ impl UtterModuleLoader {
             .map(|value| !value.is_empty() && value != "0")
             .unwrap_or(false);
 
-        if !reload {
-            if let Some(source) = read_disk_cache(&parsed) {
-                return Ok(source);
-            }
+        if !reload
+            && let Some(source) = read_disk_cache(&parsed)
+        {
+            return Ok(source);
         }
 
         eprintln!("[utter] fetching {url}");

@@ -167,7 +167,7 @@ const MAX_WORD_LEN: usize = 50;
 /// Number of words to index between checks of the cancellation handle.
 const CANCEL_CHECK_INTERVAL: usize = 4096;
 
-type Word = kstring::KString;
+type Word = Arc<str>;
 
 #[derive(Debug, Default)]
 struct WordIndexInner {
@@ -189,9 +189,9 @@ impl WordIndexInner {
         if let Some(rc) = self.words.get_mut(word.as_ref()) {
             *rc = rc.saturating_add(1);
         } else {
-            let word = match word {
-                Cow::Owned(s) => Word::from_string(s),
-                Cow::Borrowed(s) => Word::from_ref(s),
+            let word: Word = match word {
+                Cow::Owned(s) => Arc::from(s),
+                Cow::Borrowed(s) => Arc::from(s),
             };
             self.words.insert(word, 1);
         }

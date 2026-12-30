@@ -130,18 +130,18 @@ fn convert_mark(
             let range = get_value(obj, "range")?;
             let (start, end, start_row, end_row) = parse_range(text, range)?;
             let style = get_value(obj, "style")?;
-            if start < end {
-                if let Some(style) = parse_style(style)? {
-                    out.push(mark(
-                        DecorationKind::Highlight {
-                            range: start..end,
-                            style,
-                        },
-                        start_row,
-                        end_row,
-                        keep,
-                    ));
-                }
+            if start < end
+                && let Some(style) = parse_style(style)?
+            {
+                out.push(mark(
+                    DecorationKind::Highlight {
+                        range: start..end,
+                        style,
+                    },
+                    start_row,
+                    end_row,
+                    keep,
+                ));
             }
         }
         "lineBackground" => {

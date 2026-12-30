@@ -304,7 +304,7 @@ pub(crate) fn register<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<ConfigState>>) -> 
     globals.set("__utterConsole", Function::new(ctx.clone(), console)?)?;
     globals.set(
         "__utterIsEditorActive",
-        Function::new(ctx.clone(), move || editor_is_active())?,
+        Function::new(ctx.clone(), editor_is_active)?,
     )?;
 
     Ok(())

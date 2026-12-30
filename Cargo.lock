@@ -1782,7 +1782,6 @@ dependencies = [
  "helix-lsp",
  "helix-stdx",
  "helix-vcs",
- "kstring",
  "libc",
  "log",
  "parking_lot 0.12.5",
