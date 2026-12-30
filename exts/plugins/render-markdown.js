@@ -451,6 +451,10 @@ function renderListItem(node, ctx, addHide, addReplace, addHighlight) {
             },
             [styled(cfg.icon, cfg.style)],
         );
+        // Keep the raw `[x]`/`[ ]` colored while the cursor reveals the source.
+        addHighlight({ start: task.start, end: task.end }, cfg.style, {
+            keepOnCursorLine: true,
+        });
         if (checked && config.checkbox.checkedScopeStyle) {
             addHighlight(range(node), config.checkbox.checkedScopeStyle);
         }

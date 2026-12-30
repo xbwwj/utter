@@ -419,6 +419,43 @@ async fn markdown_plugin_renders() -> anyhow::Result<()> {
     assert!(screen.contains("▋ ▋ nested quote"), "screen:\n{screen}");
     assert!(!screen.contains('↪'), "code border should not softwrap:\n{screen}");
 
+    // On the cursor line the raw `[x]`/`[ ]` is revealed, but keeps its
+    // checked/unchecked color.
+    send_keys(&mut app, "/\\[x\\] checked<ret>").await?;
+    let screen = app.screen_text();
+    let (row, col) = screen
+        .lines()
+        .enumerate()
+        .find_map(|(row, line)| {
+            line.find("[x] checked todo").map(|idx| {
+                let col = line[..idx].chars().count();
+                (row as u16, col as u16)
+            })
+        })
+        .unwrap_or_else(|| panic!("cursor line should show raw [x]:\n{screen}"));
+    assert_eq!(
+        app.screen_cell_fg(row, col),
+        helix_view::graphics::Color::Rgb(167, 192, 128),
+        "checked todo should stay green on the cursor line:\n{screen}"
+    );
+    send_keys(&mut app, "/\\[ \\] unchecked<ret>").await?;
+    let screen = app.screen_text();
+    let (row, col) = screen
+        .lines()
+        .enumerate()
+        .find_map(|(row, line)| {
+            line.find("[ ] unchecked todo").map(|idx| {
+                let col = line[..idx].chars().count();
+                (row as u16, col as u16)
+            })
+        })
+        .unwrap_or_else(|| panic!("cursor line should show raw [ ]:\n{screen}"));
+    assert_eq!(
+        app.screen_cell_fg(row, col),
+        helix_view::graphics::Color::Rgb(219, 188, 127),
+        "unchecked todo should stay yellow on the cursor line:\n{screen}"
+    );
+
     // Select and insert modes show the raw markdown source (like
     // render-markdown.nvim's default render_modes), then restore rendering.
     send_keys(&mut app, "v").await?;

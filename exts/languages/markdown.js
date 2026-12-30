@@ -53,8 +53,13 @@ export const inlineGrammar = {
   },
 };
 
-// The upstream markdown highlights query does not capture block quotes.
-const blockQuoteHighlight = "\n(block_quote) @markup.quote\n";
+// The upstream markdown highlights query does not capture block quotes or
+// task list markers.
+const blockQuoteHighlight = `
+(block_quote) @markup.quote
+(task_list_marker_checked) @markup.list.checked
+(task_list_marker_unchecked) @markup.list.unchecked
+`;
 
 export const inlineLanguage = {
   scope: "source.markdown_inline",
