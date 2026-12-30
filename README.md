@@ -215,7 +215,7 @@ Rendering / plugin API:
 
 Reusable modules live in `exts/`:
 
-- `exts/languages/{markdown,rust,javascript,typescript,c,python,json,yaml,toml,bash}.js`
+- `exts/languages/{markdown,rust,javascript,typescript,c,cpp,go,swift,python,json,yaml,toml,bash}.js`
 - `exts/plugins/render-markdown.js`
 - `exts/themes/everforest-dark.js`
 
@@ -276,6 +276,9 @@ Reusable language modules live in `exts/languages/`:
 - `yaml.js`
 - `toml.js`
 - `bash.js` (sh/bash/zsh and other shell script file types)
+- `cpp.js`
+- `go.js`
+- `swift.js`
 
 Each module is self-registering on import (`utter.grammars.define`,
 `utter.languageServers.define`, `utter.languages.define`) and imports its
