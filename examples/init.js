@@ -19,6 +19,9 @@ import "gh:xbwwj/utter@main/exts/languages/javascript.js";
 import "gh:xbwwj/utter@main/exts/languages/typescript.js";
 import "gh:xbwwj/utter@main/exts/languages/c.js";
 import "gh:xbwwj/utter@main/exts/languages/python.js";
+import "gh:xbwwj/utter@main/exts/languages/json.js";
+import "gh:xbwwj/utter@main/exts/languages/yaml.js";
+import "gh:xbwwj/utter@main/exts/languages/toml.js";
 //
 // Custom language example (define a language in your own module):
 // import foo from "gh:xbwwj/utter@main/examples/languages/foo.js";
