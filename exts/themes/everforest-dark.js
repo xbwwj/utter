@@ -108,6 +108,8 @@ export const theme = {
     ]
   },
   "markup.list": "red",
+  "markup.list.checked": "green",
+  "markup.list.unchecked": "yellow",
   "markup.bold": {
     "modifiers": [
       "bold"

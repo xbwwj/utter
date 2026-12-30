@@ -28,8 +28,8 @@ const config = {
     },
     checkbox: {
         enabled: true,
-        unchecked: { icon: "󰄱 ", style: { fg: "yellow" } },
-        checked: { icon: "󰱒 ", style: { fg: "green" } },
+        unchecked: { icon: "󰄱 ", style: "markup.list.unchecked" },
+        checked: { icon: "󰱒 ", style: "markup.list.checked" },
         // Optional highlight for the whole list item of a checked task.
         checkedScopeStyle: null,
     },
