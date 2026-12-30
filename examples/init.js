@@ -24,6 +24,15 @@ import "gh:xbwwj/utter@main/exts/languages/python.js";
 // import foo from "gh:xbwwj/utter@main/examples/languages/foo.js";
 // utter.languages.define("foo", foo);
 
+// Use Bun's built-in formatter for Markdown and JavaScript/TypeScript files.
+const bunFormatter = {
+  command: "bun",
+  args: ["fmt", "--stdin-filepath=%{file_path_absolute}"],
+};
+utter.languages.define("markdown", { formatter: bunFormatter });
+utter.languages.define("javascript", { formatter: bunFormatter });
+utter.languages.define("typescript", { formatter: bunFormatter });
+
 utter.options.theme = "everforest-dark";
 utter.options.lineNumber = "relative";
 utter.options.softWrap.enable = true;
