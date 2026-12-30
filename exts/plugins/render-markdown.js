@@ -10,8 +10,9 @@
 
 const config = {
     // Modes in which markdown is rendered, mirroring render-markdown.nvim's
-    // `render_modes` (Helix's normal/select/insert). In other modes the
-    // decoration layer is cleared so the raw source is shown.
+    // `render_modes` (Helix's normal/select/insert). In other modes only
+    // highlight marks are emitted, so the raw source is shown without
+    // dropping tree-sitter highlighting.
     renderModes: ["normal"],
     heading: {
         enabled: true,
@@ -136,18 +137,10 @@ function onRender(ctx) {
     ) {
         return;
     }
-    const wasRendered = state.rendered;
     state.bufferId = ctx.bufferId;
     state.revision = ctx.revision;
     state.width = ctx.width;
     state.rendered = render;
-
-    if (!render) {
-        if (wasRendered !== false) {
-            utter.decorations.clear("render-markdown");
-        }
-        return;
-    }
 
     if (!blockQuery) {
         blockQuery = utter.treesitter.query("markdown", BLOCK_QUERY);
@@ -155,7 +148,10 @@ function onRender(ctx) {
     }
 
     const marks = buildMarks(ctx);
-    utter.decorations.set("render-markdown", marks);
+    utter.decorations.set(
+        "render-markdown",
+        render ? marks : marks.filter((mark) => mark.type === "highlight"),
+    );
 }
 
 utter.events.on("render", onRender);

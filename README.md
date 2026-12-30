@@ -210,7 +210,8 @@ Rendering / plugin API:
   defined in `exts/languages/markdown.js`; try it with `examples/render-markdown.md`.
   Like render-markdown.nvim's `render_modes`, it only renders in the modes
   listed in its `renderModes` config (default `["normal"]`); select and insert
-  modes show the raw markdown source.
+  modes show the raw markdown source while keeping the tree-sitter highlight
+  decorations.
 
 Reusable modules live in `exts/`:
 

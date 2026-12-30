@@ -469,7 +469,8 @@ async fn markdown_plugin_renders() -> anyhow::Result<()> {
     );
 
     // Select and insert modes show the raw markdown source (like
-    // render-markdown.nvim's default render_modes), then restore rendering.
+    // render-markdown.nvim's default render_modes), but keep tree-sitter
+    // highlight decorations, then restore rendering.
     send_keys(&mut app, "v").await?;
     let screen = app.screen_text();
     assert!(
@@ -479,6 +480,21 @@ async fn markdown_plugin_renders() -> anyhow::Result<()> {
     assert!(
         !screen.contains("┌───────┬"),
         "select mode should not render table borders:\n{screen}"
+    );
+    let (row, col) = screen
+        .lines()
+        .enumerate()
+        .find_map(|(row, line)| {
+            line.find("Quote").map(|idx| {
+                let col = line[..idx].chars().count();
+                (row as u16, col as u16)
+            })
+        })
+        .expect("select mode should show the heading source");
+    assert_eq!(
+        app.screen_cell_fg(row, col),
+        helix_view::graphics::Color::Rgb(230, 152, 117),
+        "select mode should keep heading highlight:\n{screen}"
     );
     send_keys(&mut app, "<esc>").await?;
     let screen = app.screen_text();
@@ -496,6 +512,21 @@ async fn markdown_plugin_renders() -> anyhow::Result<()> {
     assert!(
         !screen.contains("┌───────┬"),
         "insert mode should not render table borders:\n{screen}"
+    );
+    let (row, col) = screen
+        .lines()
+        .enumerate()
+        .find_map(|(row, line)| {
+            line.find("Quote").map(|idx| {
+                let col = line[..idx].chars().count();
+                (row as u16, col as u16)
+            })
+        })
+        .expect("insert mode should show the heading source");
+    assert_eq!(
+        app.screen_cell_fg(row, col),
+        helix_view::graphics::Color::Rgb(230, 152, 117),
+        "insert mode should keep heading highlight:\n{screen}"
     );
     send_keys(&mut app, "<esc>").await?;
     let screen = app.screen_text();
