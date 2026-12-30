@@ -2,27 +2,26 @@
 // Copy to ~/.config/utter/init.js (or pass with `-c`).
 //
 // Reusable language, theme and plugin exts live in `exts/` in the Utter
-// repository. In this checkout they are imported by relative path so local
-// edits take effect immediately. When copying this config outside the repo,
-// replace `../exts/` with `gh:xbwwj/utter@main/exts/`.
+// repository and are imported with `gh:` GitHub shorthand URLs, so this config
+// can be copied as-is.
 
 // Markdown language (with markdown_inline for table cells and inline markup).
-import "../exts/languages/markdown.js";
+import "gh:xbwwj/utter@main/exts/languages/markdown.js";
 // Rust language, also used for ```rust fenced code blocks inside Markdown.
-import "../exts/languages/rust.js";
+import "gh:xbwwj/utter@main/exts/languages/rust.js";
 // Markdown rendering: tables, todo checkboxes, code block backgrounds, links.
-import "../exts/plugins/render-markdown.js";
+import "gh:xbwwj/utter@main/exts/plugins/render-markdown.js";
 // Reusable theme module.
-import "../exts/themes/everforest-dark.js";
+import "gh:xbwwj/utter@main/exts/themes/everforest-dark.js";
 
 // More reusable languages:
-import "../exts/languages/javascript.js";
-import "../exts/languages/typescript.js";
-import "../exts/languages/c.js";
-import "../exts/languages/python.js";
-import "../exts/languages/json.js";
-import "../exts/languages/yaml.js";
-import "../exts/languages/toml.js";
+import "gh:xbwwj/utter@main/exts/languages/javascript.js";
+import "gh:xbwwj/utter@main/exts/languages/typescript.js";
+import "gh:xbwwj/utter@main/exts/languages/c.js";
+import "gh:xbwwj/utter@main/exts/languages/python.js";
+import "gh:xbwwj/utter@main/exts/languages/json.js";
+import "gh:xbwwj/utter@main/exts/languages/yaml.js";
+import "gh:xbwwj/utter@main/exts/languages/toml.js";
 //
 // Custom language example (define a language in your own module):
 // import foo from "gh:xbwwj/utter@main/examples/languages/foo.js";
