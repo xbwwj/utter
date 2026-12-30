@@ -456,6 +456,18 @@ async fn markdown_plugin_renders() -> anyhow::Result<()> {
         "unchecked todo should stay yellow on the cursor line:\n{screen}"
     );
 
+    // Block quote icons stay rendered on the cursor line too.
+    send_keys(&mut app, "/continued<ret>").await?;
+    let screen = app.screen_text();
+    assert!(
+        screen.contains("▋ continued line"),
+        "cursor line should keep rendered quote icon:\n{screen}"
+    );
+    assert!(
+        !screen.contains("> continued line"),
+        "cursor line should hide raw quote marker:\n{screen}"
+    );
+
     // Select and insert modes show the raw markdown source (like
     // render-markdown.nvim's default render_modes), then restore rendering.
     send_keys(&mut app, "v").await?;

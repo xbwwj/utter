@@ -491,6 +491,9 @@ function renderQuoteMarker(node, addReplace) {
                     end: { row, col: col + 1 },
                 },
                 [styled(icon, style)],
+                // The quote icon is width-preserving, so keep it rendered even
+                // when the cursor is on the quote line.
+                { keepOnCursorLine: true },
             );
         }
     }
