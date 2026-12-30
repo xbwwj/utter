@@ -199,9 +199,9 @@ Rendering / plugin API:
   for the current document (including injected layers). Node objects expose
   `type`, `start`/`end` positions, `text` and `children`.
 - `exts/plugins/render-markdown.js` is a reusable plugin implementing
-  tables, todo checkboxes, code block backgrounds, links, and list/heading
-  highlighting. It uses the `markdown_inline` grammar/language defined in
-  `exts/languages/markdown.js`; try it with `examples/render-markdown.md`.
+  tables, todo checkboxes, code block backgrounds, links, block quotes, and
+  list/heading highlighting. It uses the `markdown_inline` grammar/language
+  defined in `exts/languages/markdown.js`; try it with `examples/render-markdown.md`.
 
 Reusable modules live in `exts/`:
 

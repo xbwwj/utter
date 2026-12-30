@@ -368,7 +368,7 @@ utter.events.on("render", function (ctx) {
 async fn markdown_plugin_renders() -> anyhow::Result<()> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let examples = root.join("examples");
-    let modules = root.join("modules");
+    let modules = root.join("exts");
     let host = Rc::new(JsHost::new().map_err(anyhow::Error::msg)?);
     helix_term::scripting::install_host(host.clone());
     for module in [
@@ -414,6 +414,9 @@ async fn markdown_plugin_renders() -> anyhow::Result<()> {
     assert!(screen.contains("─ rust ─"), "screen:\n{screen}");
     assert!(screen.contains("󰌹 [link](https://example.com)"), "screen:\n{screen}");
     assert!(screen.contains("󰌹 https://example.org."), "screen:\n{screen}");
+    assert!(screen.contains("▋ quoted line"), "screen:\n{screen}");
+    assert!(screen.contains("▋ continued line"), "screen:\n{screen}");
+    assert!(screen.contains("▋ ▋ nested quote"), "screen:\n{screen}");
     assert!(!screen.contains('↪'), "code border should not softwrap:\n{screen}");
 
     // Rust code blocks inside markdown keep their injected syntax highlighting.

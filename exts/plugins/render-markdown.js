@@ -1,5 +1,5 @@
 // Render Markdown in the editor: tables, todo checkboxes, code block
-// backgrounds, links, and list/heading highlighting.
+// backgrounds, links, block quotes, and list/heading highlighting.
 //
 // This is a self-registering JS plugin. Import it from init.js:
 //   import "gh:xbwwj/utter@main/exts/plugins/render-markdown.js";
@@ -32,6 +32,11 @@ const config = {
         checked: { icon: "󰱒 ", style: "markup.list.checked" },
         // Optional highlight for the whole list item of a checked task.
         checkedScopeStyle: null,
+    },
+    quote: {
+        enabled: true,
+        icon: "▋",
+        highlight: "markup.quote",
     },
     code: {
         enabled: true,
@@ -81,6 +86,8 @@ const BLOCK_QUERY = `
 (list_item) @listItem
 (fenced_code_block) @codeBlock
 (pipe_table) @table
+(block_quote_marker) @quoteMarker
+(block_continuation) @quoteContinuation
 `;
 
 const INLINE_QUERY = `
@@ -181,6 +188,13 @@ function styled(text, style) {
     return { text, style };
 }
 
+function cycle(value, level) {
+    if (Array.isArray(value)) {
+        return value[(level - 1) % value.length];
+    }
+    return value;
+}
+
 function range(node) {
     return { start: node.start, end: node.end };
 }
@@ -272,6 +286,8 @@ function buildMarks(ctx) {
             renderListItem(node, ctx, addHide, addReplace, addHighlight);
         } else if (capture === "codeBlock") {
             renderCodeBlock(node, ctx, addReplace, lineBackground(marks));
+        } else if (capture === "quoteMarker" || capture === "quoteContinuation") {
+            renderQuoteMarker(node, addReplace);
         } else if (capture === "table") {
             renderTable(node, ctx, ledger, {
                 addHide,
@@ -420,6 +436,36 @@ function renderListItem(node, ctx, addHide, addReplace, addHighlight) {
 
     if (marker && config.list.enabled) {
         addHighlight(range(marker), config.list.style, { keepOnCursorLine: true });
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Block quotes
+// ---------------------------------------------------------------------------
+
+function renderQuoteMarker(node, addReplace) {
+    const cfg = config.quote;
+    if (!cfg.enabled) return;
+    for (let row = node.start.row; row <= node.end.row; row++) {
+        const startCol = row === node.start.row ? node.start.col : 0;
+        const endCol = row === node.end.row ? node.end.col : lineLength(row);
+        for (let col = startCol; col < endCol; col++) {
+            if (charAt(row, col) !== ">") continue;
+            let level = 0;
+            for (let i = 0; i <= col; i++) {
+                if (charAt(row, i) === ">") level += 1;
+            }
+            const icon = cycle(cfg.icon, level);
+            if (typeof icon !== "string") continue;
+            const style = cycle(cfg.highlight, level);
+            addReplace(
+                {
+                    start: { row, col },
+                    end: { row, col: col + 1 },
+                },
+                [styled(icon, style)],
+            );
+        }
     }
 }
 

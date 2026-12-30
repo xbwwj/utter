@@ -53,6 +53,9 @@ export const inlineGrammar = {
   },
 };
 
+// The upstream markdown highlights query does not capture block quotes.
+const blockQuoteHighlight = "\n(block_quote) @markup.quote\n";
+
 export const inlineLanguage = {
   scope: "source.markdown_inline",
   injectionRegex: "markdown_inline",
@@ -98,7 +101,7 @@ export const language = {
   },
   grammar: "markdown",
   queries: {
-    highlights: normalizeHighlights(highlights),
+    highlights: normalizeHighlights(highlights) + blockQuoteHighlight,
     injections: injectionsWithTableCells,
   },
 };
