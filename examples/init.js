@@ -49,6 +49,12 @@ utter.languages.define("typescript", { formatter: bunFormatter });
 utter.options.theme = "everforest-dark";
 utter.options.lineNumber = "relative";
 utter.options.softWrap.enable = true;
+// Equivalent to Helix's [editor.cursor-shape]
+utter.options.cursorShape = {
+  normal: "block",
+  insert: "bar",
+  select: "underline",
+};
 
 utter.commands.register("hello", ({ args }) => `hello ${args}`, {
   description: "Say hello to args",
