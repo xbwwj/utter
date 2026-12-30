@@ -18,6 +18,7 @@ pub struct Args {
     pub verbosity: u64,
     pub log_file: Option<PathBuf>,
     pub config_file: Option<PathBuf>,
+    pub refresh: bool,
     pub files: IndexMap<PathBuf, Vec<Position>>,
     pub working_directory: Option<PathBuf>,
 }
@@ -49,6 +50,7 @@ impl Args {
                 "--version" => args.display_version = true,
                 "--help" => args.display_help = true,
                 "--strict" => args.strict = true,
+                "--refresh" => args.refresh = true,
                 "--tutor" => args.load_tutor = true,
                 "--vsplit" => match args.split {
                     Some(_) => anyhow::bail!("can only set a split once of a specific type"),
@@ -99,6 +101,7 @@ impl Args {
                     for chr in arg {
                         match chr {
                             'v' => args.verbosity += 1,
+                            'r' => args.refresh = true,
                             'V' => args.display_version = true,
                             'h' => args.display_help = true,
                             _ => anyhow::bail!("unexpected short arg {}", chr),

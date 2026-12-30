@@ -629,3 +629,75 @@ fn remote_module_disk_cache_survives_without_network() {
     let _ = std::fs::remove_file(source_path);
     let _ = std::fs::remove_file(meta_path);
 }
+
+#[test]
+fn force_reload_refetches_remote_module() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    let unique = format!(
+        "{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    );
+    let language_id = format!("reload-{unique}");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let bodies = [
+        format!(
+            r##"export default {{ scope: "source.reload", fileTypes: ["{language_id}"], commentTokens: ["//"] }};"##
+        ),
+        format!(
+            r##"export default {{ scope: "source.reload", fileTypes: ["{language_id}"], commentTokens: ["#"] }};"##
+        ),
+    ];
+    let server = std::thread::spawn(move || {
+        for body in bodies {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 2048];
+            let _ = stream.read(&mut buf);
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/javascript\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            stream.write_all(response.as_bytes()).unwrap();
+        }
+    });
+
+    let url = format!("http://{addr}/reload-test/{unique}/module.js");
+    let dir = tempfile::tempdir().unwrap();
+    let init = dir.path().join("init.js");
+    std::fs::write(
+        &init,
+        format!(
+            r#"
+            import def from "{url}";
+            utter.languages.define("{language_id}", def);
+            "#
+        ),
+    )
+    .unwrap();
+
+    JsEngine::new().unwrap().eval_file(&init).unwrap();
+
+    let engine = JsEngine::with_reload(true).unwrap();
+    engine.eval_file(&init).unwrap();
+    server.join().unwrap();
+    let loader = engine.build_language_loader().unwrap();
+    let lang = loader
+        .language_for_filename(std::path::Path::new(&format!("x.{language_id}")))
+        .expect("reloaded language should be loaded");
+    assert_eq!(
+        loader.language(lang).config().comment_tokens,
+        Some(vec!["#".to_string()])
+    );
+
+    let parsed = url::Url::parse(&url).unwrap();
+    let (source_path, meta_path) = super::module::disk_cache_paths(&parsed).unwrap();
+    let _ = std::fs::remove_file(source_path);
+    let _ = std::fs::remove_file(meta_path);
+}

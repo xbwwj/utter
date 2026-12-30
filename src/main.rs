@@ -53,6 +53,7 @@ USAGE:
 
 OPTIONS:
     -c, --config <file>    Path to the JS config file (default: ~/.config/utter/init.js)
+    -r, --refresh          Refetch cached remote JS modules
     -w, --working-dir <dir> Set the initial working directory
     -v                     Increase logging verbosity
     --vsplit               Open files in vertical splits
@@ -93,7 +94,7 @@ async fn main() -> Result<()> {
         return Ok(());
     }
 
-    let js_host = Rc::new(js::JsHost::new().map_err(anyhow::Error::msg)?);
+    let js_host = Rc::new(js::JsHost::with_reload(args.refresh).map_err(anyhow::Error::msg)?);
     // Install before evaluating/parsing the config: keymap parsing resolves
     // custom `:cmd` names through the scripting host.
     helix_term::scripting::install_host(js_host.clone());

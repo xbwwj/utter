@@ -133,10 +133,11 @@ fn split_module_name(name: &str) -> (&str, Option<&str>) {
 pub(crate) struct UtterModuleLoader {
     agent: ureq::Agent,
     cache: HashMap<String, String>,
+    force_reload: bool,
 }
 
 impl UtterModuleLoader {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(force_reload: bool) -> Self {
         let config = ureq::Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(10)))
             .build();
@@ -144,6 +145,7 @@ impl UtterModuleLoader {
         Self {
             agent,
             cache: HashMap::new(),
+            force_reload,
         }
     }
 
@@ -166,9 +168,10 @@ impl UtterModuleLoader {
     fn load_remote(&mut self, url: &str) -> Result<String, String> {
         let parsed =
             url::Url::parse(url).map_err(|err| format!("invalid module URL {url}: {err}"))?;
-        let reload = std::env::var("UTTER_RELOAD")
-            .map(|value| !value.is_empty() && value != "0")
-            .unwrap_or(false);
+        let reload = self.force_reload
+            || std::env::var("UTTER_RELOAD")
+                .map(|value| !value.is_empty() && value != "0")
+                .unwrap_or(false);
 
         if !reload
             && let Some(source) = read_disk_cache(&parsed)

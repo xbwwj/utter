@@ -72,6 +72,10 @@ fn now_ms() -> u64 {
 
 impl JsEngine {
     pub fn new() -> Result<Self, String> {
+        Self::with_reload(false)
+    }
+
+    pub fn with_reload(force_reload: bool) -> Result<Self, String> {
         let runtime =
             Runtime::new().map_err(|err| format!("failed to create JS runtime: {err}"))?;
         let deadline_ms = Arc::new(AtomicU64::new(0));
@@ -82,7 +86,10 @@ impl JsEngine {
             deadline != 0 && now_ms() >= deadline
         })));
 
-        runtime.set_loader(module::UtterResolver, module::UtterModuleLoader::new());
+        runtime.set_loader(
+            module::UtterResolver,
+            module::UtterModuleLoader::new(force_reload),
+        );
         let context =
             Context::full(&runtime).map_err(|err| format!("failed to create JS context: {err}"))?;
         let state = Rc::new(RefCell::new(ConfigState::new()?));

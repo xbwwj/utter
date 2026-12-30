@@ -13,8 +13,12 @@ pub struct JsHost {
 
 impl JsHost {
     pub fn new() -> Result<Self, String> {
+        Self::with_reload(false)
+    }
+
+    pub fn with_reload(force_reload: bool) -> Result<Self, String> {
         Ok(Self {
-            engine: Rc::new(JsEngine::new()?),
+            engine: Rc::new(JsEngine::with_reload(force_reload)?),
         })
     }
 

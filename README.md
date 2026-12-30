@@ -38,6 +38,12 @@ The V0 build skips tree-sitter grammar compilation by default (see
 cargo run -- -c examples/init.js some-file.txt
 ```
 
+Pass `-r` / `--refresh` to bypass cached remote JS modules and refetch them:
+
+```sh
+cargo run -- --refresh -c ~/.config/utter/init.js some-file.txt
+```
+
 Without `-c`, Utter reads `$XDG_CONFIG_HOME/utter/init.js` (falling back to
 `~/.config/utter/init.js`). If the file is missing, defaults are used.
 
@@ -78,7 +84,7 @@ ES module imports are cached under `~/.cache/utter/deps/...` (Deno-style):
 ```
 
 - `UTTER_CACHE_DIR` overrides the cache root
-- `UTTER_RELOAD=1` (or non-empty) bypasses cached remote modules and refetches
+- `-r` / `--refresh` (or `UTTER_RELOAD=1`) bypasses cached remote modules and refetches
 
 Tree-sitter queries are imported as text using import attributes and registered
 on the language:
