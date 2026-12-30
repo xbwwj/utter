@@ -42,9 +42,9 @@ Without `-c`, Utter reads `$XDG_CONFIG_HOME/utter/init.js` (falling back to
 `~/.config/utter/init.js`). If the file is missing, defaults are used.
 
 Reusable modules (languages, themes, plugins) live in `exts/` at the repo
-root. `examples/init.js` is directly copyable and imports them with `gh:` GitHub
-shorthand URLs such as `gh:xbwwj/utter@main/exts/languages/rust.js`.
-For local development, import the same files with relative paths instead.
+root. `examples/init.js` imports them with relative paths so local edits take
+effect immediately. When copying it outside the repo, replace `../exts/` with
+`gh:` GitHub shorthand URLs such as `gh:xbwwj/utter@main/exts/languages/rust.js`.
 
 ## JS API (V0)
 
