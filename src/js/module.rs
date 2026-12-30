@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
+use std::process::Command;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rquickjs::loader::{ImportAttributes, Loader as JsLoader, Resolver};
@@ -11,13 +12,37 @@ const TYPE_SEPARATOR: &str = "\u{1f}utter-type=";
 
 /// ES module resolver supporting local files, http(s) URLs and `gh:` GitHub
 /// shorthand imports.
-#[derive(Debug, Default)]
-pub(crate) struct UtterResolver;
+pub(crate) struct UtterResolver {
+    force_reload: bool,
+    /// `owner/repo@ref` -> cached checkout root, or `None` when the git
+    /// checkout failed and imports for this repo should fall back to raw URLs.
+    gh_checkouts: HashMap<String, Option<PathBuf>>,
+}
 
-/// Resolve `gh:<owner>/<repo>[@<ref>]/<path>` to a raw GitHub URL.
+struct GhSpec {
+    owner: String,
+    repo: String,
+    reference: String,
+    path: String,
+}
+
+impl GhSpec {
+    fn raw_url(&self) -> String {
+        format!(
+            "https://raw.githubusercontent.com/{}/{}/{}/{}",
+            self.owner, self.repo, self.reference, self.path
+        )
+    }
+
+    fn cache_key(&self) -> String {
+        format!("{}/{}@{}", self.owner, self.repo, self.reference)
+    }
+}
+
+/// Parse `gh:<owner>/<repo>[@<ref>]/<path>`.
 ///
 /// Omitting `@<ref>` uses the repository's default branch via `HEAD`.
-fn resolve_gh_import(spec: &str) -> Result<String, String> {
+fn parse_gh_import(spec: &str) -> Result<GhSpec, String> {
     let segments: Vec<&str> = spec.split('/').collect();
     if segments.len() < 3 || segments.iter().any(|segment| segment.is_empty()) {
         return Err(
@@ -43,11 +68,264 @@ fn resolve_gh_import(spec: &str) -> Result<String, String> {
             "invalid gh: import owner (expected gh:<owner>/<repo>[@<ref>]/<path>)".to_string(),
         );
     }
+    if matches!(owner, "." | "..") || matches!(repo, "." | "..") {
+        return Err(
+            "invalid gh: import owner or repo (expected gh:<owner>/<repo>[@<ref>]/<path>)"
+                .to_string(),
+        );
+    }
+    if matches!(reference, "." | "..") || reference.starts_with('-') {
+        return Err(
+            "invalid gh: import ref (expected gh:<owner>/<repo>[@<ref>]/<path>)".to_string(),
+        );
+    }
+    if segments[2..]
+        .iter()
+        .any(|segment| matches!(*segment, "." | "..") || segment.contains('\\'))
+    {
+        return Err(
+            "invalid gh: import path (expected gh:<owner>/<repo>[@<ref>]/<path>)".to_string(),
+        );
+    }
 
-    let path = segments[2..].join("/");
-    Ok(format!(
-        "https://raw.githubusercontent.com/{owner}/{repo}/{reference}/{path}"
-    ))
+    Ok(GhSpec {
+        owner: owner.to_string(),
+        repo: repo.to_string(),
+        reference: reference.to_string(),
+        path: segments[2..].join("/"),
+    })
+}
+
+/// Resolve `gh:<owner>/<repo>[@<ref>]/<path>` to a raw GitHub URL.
+///
+/// This is used for the fallback path when git checkout is unavailable.
+#[cfg(test)]
+fn resolve_gh_import(spec: &str) -> Result<String, String> {
+    Ok(parse_gh_import(spec)?.raw_url())
+}
+
+fn git_command(cwd: Option<&Path>) -> Command {
+    let mut cmd = Command::new("git");
+    cmd.env("GIT_TERMINAL_PROMPT", "0");
+    if let Some(cwd) = cwd {
+        cmd.current_dir(cwd);
+    }
+    cmd
+}
+
+fn run_git(mut cmd: Command, label: &str) -> Result<String, String> {
+    let output = cmd
+        .output()
+        .map_err(|err| format!("failed to run git {label}: {err}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stderr = stderr.trim();
+        return Err(if stderr.is_empty() {
+            format!("git {label} failed")
+        } else {
+            format!("git {label} failed: {stderr}")
+        });
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+fn gh_cache_dir(spec: &GhSpec) -> Result<PathBuf, String> {
+    let owner = sanitize_component(&spec.owner);
+    let repo = sanitize_component(&spec.repo);
+    let reference = sanitize_component(&spec.reference);
+    for (label, value) in [("owner", &owner), ("repo", &repo), ("ref", &reference)] {
+        if value.is_empty() || matches!(value.as_str(), "." | "..") {
+            return Err(format!("invalid gh: import {label}"));
+        }
+    }
+    Ok(cache_root()
+        .join("git")
+        .join(owner)
+        .join(repo)
+        .join(reference))
+}
+
+fn git_ref_name(reference: &str) -> String {
+    reference.replace("%2F", "/").replace("%2f", "/")
+}
+
+fn clone_gh_repo(spec: &GhSpec, repo_dir: &Path) -> Result<(), String> {
+    let url = format!("https://github.com/{}/{}.git", spec.owner, spec.repo);
+    if spec.reference == "HEAD" {
+        let mut cmd = git_command(None);
+        cmd.args([
+            "clone",
+            "--depth",
+            "1",
+            "--single-branch",
+            "--no-tags",
+            "--quiet",
+        ])
+        .arg(&url)
+        .arg(repo_dir);
+        run_git(cmd, "clone")?;
+        return Ok(());
+    }
+
+    std::fs::create_dir_all(repo_dir)
+        .map_err(|err| format!("failed to create {}: {err}", repo_dir.display()))?;
+    let mut cmd = git_command(Some(repo_dir));
+    cmd.args(["init", "--quiet"]);
+    run_git(cmd, "init")?;
+    let mut cmd = git_command(Some(repo_dir));
+    cmd.args(["remote", "add", "origin"]).arg(&url);
+    run_git(cmd, "remote add origin")?;
+    let mut cmd = git_command(Some(repo_dir));
+    cmd.args(["fetch", "--depth", "1", "--no-tags", "--quiet", "origin"])
+        .arg(git_ref_name(&spec.reference));
+    run_git(cmd, "fetch")?;
+    let mut cmd = git_command(Some(repo_dir));
+    cmd.args(["checkout", "--quiet", "--detach", "FETCH_HEAD"]);
+    run_git(cmd, "checkout")?;
+    Ok(())
+}
+
+fn gh_checkout_is_valid(root: &Path, spec: &GhSpec) -> bool {
+    let repo_dir = root.join("repo");
+    if !repo_dir.join(".git").exists() {
+        return false;
+    }
+    let Ok(meta_text) = std::fs::read_to_string(root.join("meta.json")) else {
+        return false;
+    };
+    let Ok(meta) = serde_json::from_str::<serde_json::Value>(&meta_text) else {
+        return false;
+    };
+    meta.get("owner").and_then(serde_json::Value::as_str) == Some(spec.owner.as_str())
+        && meta.get("repo").and_then(serde_json::Value::as_str) == Some(spec.repo.as_str())
+        && meta.get("ref").and_then(serde_json::Value::as_str) == Some(spec.reference.as_str())
+        && meta
+            .get("commit")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|commit| !commit.is_empty())
+}
+
+fn ensure_gh_checkout(spec: &GhSpec, force_reload: bool) -> Result<PathBuf, String> {
+    let root = gh_cache_dir(spec)?;
+    let repo_dir = root.join("repo");
+    if !force_reload && gh_checkout_is_valid(&root, spec) {
+        return Ok(repo_dir);
+    }
+
+    if let Some(parent) = root.parent() {
+        std::fs::create_dir_all(parent).map_err(|err| {
+            format!("failed to create gh cache dir {}: {err}", parent.display())
+        })?;
+    }
+    let tmp = root.with_file_name(format!(
+        "{}.tmp-{}-{}",
+        root.file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("gh"),
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    ));
+    let _ = std::fs::remove_dir_all(&tmp);
+
+    eprintln!(
+        "[utter] fetching gh:{}/{}@{} (git)",
+        spec.owner, spec.repo, spec.reference
+    );
+    let result = (|| -> Result<String, String> {
+        std::fs::create_dir_all(&tmp)
+            .map_err(|err| format!("failed to create {}: {err}", tmp.display()))?;
+        let tmp_repo = tmp.join("repo");
+        clone_gh_repo(spec, &tmp_repo)?;
+        let mut cmd = git_command(Some(&tmp_repo));
+        cmd.args(["rev-parse", "HEAD"]);
+        let commit = run_git(cmd, "rev-parse HEAD")?;
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let meta = json!({
+            "owner": spec.owner,
+            "repo": spec.repo,
+            "ref": spec.reference,
+            "commit": commit,
+            "fetchedAt": now,
+        });
+        let meta_text = serde_json::to_string_pretty(&meta)
+            .map_err(|err| format!("failed to serialize gh cache metadata: {err}"))?;
+        std::fs::write(tmp.join("meta.json"), meta_text)
+            .map_err(|err| format!("failed to write gh cache metadata: {err}"))?;
+        Ok(commit)
+    })();
+
+    match result {
+        Ok(_) => {
+            if root.exists() {
+                std::fs::remove_dir_all(&root).map_err(|err| {
+                    let _ = std::fs::remove_dir_all(&tmp);
+                    format!("failed to replace gh checkout {}: {err}", root.display())
+                })?;
+            }
+            if let Err(err) = std::fs::rename(&tmp, &root) {
+                let _ = std::fs::remove_dir_all(&tmp);
+                return Err(format!(
+                    "failed to install gh checkout {}: {err}",
+                    root.display()
+                ));
+            }
+            Ok(repo_dir)
+        }
+        Err(err) => {
+            let _ = std::fs::remove_dir_all(&tmp);
+            Err(err)
+        }
+    }
+}
+
+impl UtterResolver {
+    pub(crate) fn new(force_reload: bool) -> Self {
+        Self {
+            force_reload,
+            gh_checkouts: HashMap::new(),
+        }
+    }
+
+    fn resolve_gh(&mut self, spec: &str) -> Result<String, String> {
+        let parsed = parse_gh_import(spec)?;
+        let key = parsed.cache_key();
+        if !self.gh_checkouts.contains_key(&key) {
+            let checkout = match ensure_gh_checkout(&parsed, self.force_reload) {
+                Ok(root) => Some(root),
+                Err(err) => {
+                    log::warn!(
+                        "gh: git checkout failed for {key}, falling back to raw GitHub URL: {err}"
+                    );
+                    None
+                }
+            };
+            self.gh_checkouts.insert(key.clone(), checkout);
+        }
+
+        match self
+            .gh_checkouts
+            .get(&key)
+            .and_then(|checkout| checkout.as_ref())
+        {
+            Some(root) => {
+                let path = root.join(&parsed.path);
+                if !path.is_file() {
+                    return Err(format!(
+                        "path '{}' not found in gh:{}/{}@{}",
+                        parsed.path, parsed.owner, parsed.repo, parsed.reference
+                    ));
+                }
+                Ok(path.to_string_lossy().into_owned())
+            }
+            None => Ok(parsed.raw_url()),
+        }
+    }
 }
 
 impl Resolver for UtterResolver {
@@ -63,7 +341,7 @@ impl Resolver for UtterResolver {
             .and_then(|attributes| attributes.get_type().ok().flatten());
 
         let resolved = if let Some(spec) = name.strip_prefix("gh:") {
-            resolve_gh_import(spec)
+            self.resolve_gh(spec)
                 .map_err(|message| Error::new_resolving_message(base, name, message))?
         } else if name.starts_with("https://") || name.starts_with("http://") {
             name.to_string()
@@ -405,6 +683,17 @@ mod tests {
         assert!(resolve_gh_import("xbwwj//main/foo.js").is_err());
         assert!(resolve_gh_import("xbwwj/utter@/foo.js").is_err());
         assert!(resolve_gh_import("xbwwj/utter@main@bad/foo.js").is_err());
+        assert!(resolve_gh_import("xbwwj/utter@main/../secret").is_err());
+        assert!(resolve_gh_import("xbwwj/utter@main/foo/./bar").is_err());
+        assert!(resolve_gh_import("xbwwj/utter@-bad/foo.js").is_err());
+    }
+
+    #[test]
+    fn gh_cache_paths_are_sanitized() {
+        let spec = parse_gh_import("owner/repo@main/dir/query.scm").unwrap();
+        let dir = gh_cache_dir(&spec).unwrap();
+        assert!(dir.ends_with("git/owner/repo/main"));
+        assert_eq!(git_ref_name("feature%2Ffoo"), "feature/foo");
     }
 
     #[test]

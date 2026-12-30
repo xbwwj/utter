@@ -61,20 +61,30 @@ reference local files, `gh:` GitHub shorthand URLs, or full `http(s)` URLs.
 gh:<owner>/<repo>[@<ref>]/<path>
 ```
 
-`gh:` resolves to a raw GitHub URL:
+`gh:` imports are backed by shallow git checkouts, one per
+`owner/repo@ref`, so multiple modules/queries from the same repository reuse a
+single fetch:
 
-- `gh:owner/repo@ref/path` → `https://raw.githubusercontent.com/owner/repo/ref/path`
-- `gh:owner/repo/path` → `https://raw.githubusercontent.com/owner/repo/HEAD/path`
-  (the repository's default branch)
+- `gh:owner/repo@ref/path` → checkout of `https://github.com/owner/repo.git` at `ref`
+- `gh:owner/repo/path` → checkout of the repository's default branch (`HEAD`)
+
+The checkout is cached under `~/.cache/utter/git/<owner>/<repo>/<ref>/repo` and
+all imported files are read from that local checkout. If git checkout fails
+(for example git is unavailable or a ref cannot be fetched), Utter logs a
+warning and falls back to the raw GitHub URL
+(`https://raw.githubusercontent.com/owner/repo/ref/path`) with the HTTP disk
+cache below.
 
 `<ref>` can be a branch, tag, or commit hash. Branches containing `/` need to be
 percent-encoded (for example `feature%2Ffoo`).
 
-ES module imports are cached under `~/.cache/utter/deps/...` (Deno-style):
+ES module imports are cached under `~/.cache/utter/` (Deno-style):
 
 ```text
 ~/.cache/utter/
-  deps/https/<host>/<url-path>          # cached remote source
+  git/<owner>/<repo>/<ref>/repo/        # shallow git checkout for gh: imports
+  git/<owner>/<repo>/<ref>/meta.json
+  deps/https/<host>/<url-path>          # cached http(s)/raw fallback source
   deps/https/<host>/<url-path>.meta.json
   gen/                                  # reserved for compiled bytecode
   grammars/
@@ -84,7 +94,8 @@ ES module imports are cached under `~/.cache/utter/deps/...` (Deno-style):
 ```
 
 - `UTTER_CACHE_DIR` overrides the cache root
-- `-r` / `--refresh` (or `UTTER_RELOAD=1`) bypasses cached remote modules and refetches
+- `-r` / `--refresh` (or `UTTER_RELOAD=1`) bypasses cached `gh:` checkouts and
+  HTTP modules and refetches them
 
 Tree-sitter queries are imported as text using import attributes and registered
 on the language:

@@ -71,6 +71,7 @@ fn now_ms() -> u64 {
 }
 
 impl JsEngine {
+    #[cfg(test)]
     pub fn new() -> Result<Self, String> {
         Self::with_reload(false)
     }
@@ -87,7 +88,7 @@ impl JsEngine {
         })));
 
         runtime.set_loader(
-            module::UtterResolver,
+            module::UtterResolver::new(force_reload),
             module::UtterModuleLoader::new(force_reload),
         );
         let context =

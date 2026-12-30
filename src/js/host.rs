@@ -12,6 +12,7 @@ pub struct JsHost {
 }
 
 impl JsHost {
+    #[cfg(test)]
     pub fn new() -> Result<Self, String> {
         Self::with_reload(false)
     }
