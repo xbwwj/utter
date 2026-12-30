@@ -51,4 +51,3 @@ utter.commands.register(
 );
 
 utter.keymaps.set("normal", "C-s", ":write", { description: "Save file" });
-utter.keymaps.set("normal", "x", ":hello 123", { description: "Say hello" });
