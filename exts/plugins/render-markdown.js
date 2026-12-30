@@ -9,6 +9,10 @@
 // cursor line (anti-conceal) is handled by the editor core.
 
 const config = {
+    // Modes in which markdown is rendered, mirroring render-markdown.nvim's
+    // `render_modes` (Helix's normal/select/insert). In other modes the
+    // decoration layer is cleared so the raw source is shown.
+    renderModes: ["normal"],
     heading: {
         enabled: true,
         highlight: (level) => `markup.heading.${level}`,
@@ -103,7 +107,14 @@ const state = {
     bufferId: null,
     revision: null,
     width: null,
+    rendered: null,
 };
+
+function modeRenders(mode) {
+    const modes = config.renderModes;
+    if (typeof modes === "boolean") return modes;
+    return Array.isArray(modes) && modes.includes(mode);
+}
 
 function onRender(ctx) {
     if (ctx.language !== "markdown") {
@@ -112,19 +123,31 @@ function onRender(ctx) {
             state.bufferId = null;
             state.revision = null;
             state.width = null;
+            state.rendered = null;
         }
         return;
     }
+    const render = modeRenders(ctx.mode);
     if (
         state.bufferId === ctx.bufferId &&
         state.revision === ctx.revision &&
-        state.width === ctx.width
+        state.width === ctx.width &&
+        state.rendered === render
     ) {
         return;
     }
+    const wasRendered = state.rendered;
     state.bufferId = ctx.bufferId;
     state.revision = ctx.revision;
     state.width = ctx.width;
+    state.rendered = render;
+
+    if (!render) {
+        if (wasRendered !== false) {
+            utter.decorations.clear("render-markdown");
+        }
+        return;
+    }
 
     if (!blockQuery) {
         blockQuery = utter.treesitter.query("markdown", BLOCK_QUERY);

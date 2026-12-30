@@ -419,6 +419,42 @@ async fn markdown_plugin_renders() -> anyhow::Result<()> {
     assert!(screen.contains("▋ ▋ nested quote"), "screen:\n{screen}");
     assert!(!screen.contains('↪'), "code border should not softwrap:\n{screen}");
 
+    // Select and insert modes show the raw markdown source (like
+    // render-markdown.nvim's default render_modes), then restore rendering.
+    send_keys(&mut app, "v").await?;
+    let screen = app.screen_text();
+    assert!(
+        screen.contains("| Name | Description | Value |"),
+        "select mode should show raw table:\n{screen}"
+    );
+    assert!(
+        !screen.contains("┌───────┬"),
+        "select mode should not render table borders:\n{screen}"
+    );
+    send_keys(&mut app, "<esc>").await?;
+    let screen = app.screen_text();
+    assert!(
+        screen.contains("┌───────┬─────────────┬───────┐"),
+        "normal mode should restore rendered table:\n{screen}"
+    );
+
+    send_keys(&mut app, "i").await?;
+    let screen = app.screen_text();
+    assert!(
+        screen.contains("| Name | Description | Value |"),
+        "insert mode should show raw table:\n{screen}"
+    );
+    assert!(
+        !screen.contains("┌───────┬"),
+        "insert mode should not render table borders:\n{screen}"
+    );
+    send_keys(&mut app, "<esc>").await?;
+    let screen = app.screen_text();
+    assert!(
+        screen.contains("┌───────┬─────────────┬───────┐"),
+        "normal mode should restore rendered table after insert:\n{screen}"
+    );
+
     // Rust code blocks inside markdown keep their injected syntax highlighting.
     let foo_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("foo.md");
     let foo_dir = tempfile::tempdir()?;

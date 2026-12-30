@@ -202,6 +202,9 @@ Rendering / plugin API:
   tables, todo checkboxes, code block backgrounds, links, block quotes, and
   list/heading highlighting. It uses the `markdown_inline` grammar/language
   defined in `exts/languages/markdown.js`; try it with `examples/render-markdown.md`.
+  Like render-markdown.nvim's `render_modes`, it only renders in the modes
+  listed in its `renderModes` config (default `["normal"]`); select and insert
+  modes show the raw markdown source.
 
 Reusable modules live in `exts/`:
 
